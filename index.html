@@ -217,7 +217,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
 .sbtn small,.sv small{color:var(--muted);font-size:12px;font-weight:600}
 .sv{text-align:right;font-weight:800}
 .sv small{display:block}
-.lplist .lprow{display:grid;grid-template-columns:minmax(0,1fr) 140px 90px 120px 130px 90px;gap:10px;align-items:center;padding:10px 16px;border-top:1px solid var(--line)}
+.lplist .lprow{display:grid;grid-template-columns:minmax(0,1fr) 140px 90px 120px 90px;gap:10px;align-items:center;padding:10px 16px;border-top:1px solid var(--line)}
 .lplist .lprow:first-child{border-top:0}
 .lplist .lphead{font-size:11px;color:var(--muted);font-weight:800;letter-spacing:.06em;text-transform:uppercase;background:var(--sunk);padding-block:8px}
 .lprow .txt,.lprow .sel,.lprow .num{width:100%}
@@ -277,7 +277,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
   .lgrid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
   .lgrid .wide{grid-column:1 / -1}
   .lplist .lphead{display:none}
-  .lplist .lprow{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"n n" "k t" "r s" "x x"}
+  .lplist .lprow{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"n n" "k t" "r r" "x x"}
   .lprow .a-n{grid-area:n}.lprow .a-k{grid-area:k}.lprow .a-t{grid-area:t}.lprow .a-r{grid-area:r}.lprow .a-s{grid-area:s}.lprow .a-x{grid-area:x;justify-self:end}
   .lprow .mlbl{display:block}
   .lset{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
@@ -633,12 +633,15 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
   // Préstamos: catálogo editable, ajustes y el cálculo en curso
   function baseLoan(){
     return {
-      settings:{iva:16, diasMes:30, semanasMes:4, maxPend:4},
+      settings:{iva:16, diasMes:30, semanasMes:4, maxPend:4, quincenasMes:2, seguroLimite:7000, seguroFijo:100, seguroPct:1.5},
       products:[
-        {id:'lp-s12', name:'S/12', kind:'semanal', n:12, rate:18, seguro:100},
-        {id:'lp-s16', name:'S/16', kind:'semanal', n:16, rate:18, seguro:100},
-        {id:'lp-s20', name:'S/20', kind:'semanal', n:20, rate:18, seguro:100},
-        {id:'lp-s24', name:'S/24', kind:'semanal', n:24, rate:18, seguro:100}
+        {id:'lp-s12', name:'S/12', kind:'semanal', n:12, rate:18},
+        {id:'lp-s16', name:'S/16', kind:'semanal', n:16, rate:18},
+        {id:'lp-s20', name:'S/20', kind:'semanal', n:20, rate:18},
+        {id:'lp-s24', name:'S/24', kind:'semanal', n:24, rate:18},
+        {id:'lp-i20', name:'i20', kind:'diario', n:20, rate:18},
+        {id:'lp-i30', name:'i30', kind:'diario', n:30, rate:18},
+        {id:'lp-i40', name:'i40', kind:'diario', n:40, rate:18}
       ],
       calc:{cliente:'', productId:'lp-s12', capital:5000, pendN:0, pendAmt:0, seguro:100},
       saved:[]
@@ -652,6 +655,10 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     if (!Array.isArray(s.loan.products)) s.loan.products = b.products;
     s.loan.calc = Object.assign({}, b.calc, s.loan.calc || {});
     if (!Array.isArray(s.loan.saved)) s.loan.saved = [];
+    if (!s.loan.iAdded){
+      s.loan.iAdded = true;
+      b.products.filter(x => /^lp-i\d+$/.test(x.id) && !s.loan.products.some(y => y.id === x.id)).forEach(x => s.loan.products.push(x));
+    }
     return s;
   }
 
@@ -927,15 +934,20 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
   const pct4 = v => (Number(v)||0).toLocaleString('es-MX',{maximumFractionDigits:4}) + '%';
   const LP = id => state.loan.products.find(p => p.id === id);
   const kindOf = p => KINDS[p?.kind] || KINDS.semanal;
+  // Seguro: capital menor a 7,000 paga un monto fijo (100); desde 7,000, un % del capital (1.5%), para que nunca baje del fijo
+  function autoSeguro(cap){
+    const s = state.loan.settings, c = Number(cap) || 0;
+    return c >= (Number(s.seguroLimite) || 0) ? round2(c * (Number(s.seguroPct) || 0) / 100) : round2(Number(s.seguroFijo) || 0);
+  }
   function divisor(p){
     const s = state.loan.settings;
     if (p.kind === 'diario') return Number(s.diasMes) || 30;
     if (p.kind === 'semanal') return Number(s.semanasMes) || 4;
-    if (p.kind === 'quincenal') return 2;
+    if (p.kind === 'quincenal') return Number(s.quincenasMes) || 2;
     return 1;
   }
-  function calcLoan(){
-    const L = state.loan, s = L.settings, c = L.calc;
+  function calcLoan(cc){
+    const L = state.loan, s = L.settings, c = cc || L.calc;
     const p = LP(c.productId) || L.products[0];
     if (!p) return null;
     const k = kindOf(p), n = Math.max(1, Math.floor(Number(p.n) || 1)), div = divisor(p);
@@ -996,13 +1008,15 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
   function savedHTML(){
     const S = state.loan.saved;
     if (!S.length) return '';
+    const stale = x => { const r = calcLoan(x); return r && (r.pago !== x.pago || r.entrega !== x.entrega || r.deuda !== x.deuda) ? r : null; };
+    const nStale = S.filter(x => stale(x)).length;
     return `<section class="panel saved">
-      <div class="shead">Cálculos guardados · toca uno para volver a abrirlo</div>
-      ${S.map(x => `<div class="srow">
-        <button class="sbtn" data-loadcalc="${x.id}"><b>${esc(x.cliente || 'Sin nombre')}</b><small>${esc(x.productName)} · ${money.format(x.capital)} · ${esc(new Date(x.at).toLocaleString('es-MX',{dateStyle:'short',timeStyle:'short'}))}</small></button>
-        <span class="sv">${money.format(x.pago)}<small>entrega ${money.format(x.entrega)}</small></span>
+      <div class="shead">Cálculos guardados · toca uno para volver a abrirlo ${nStale ? `<button class="btn small" data-act="recalcall" style="margin-left:8px">Recalcular todos (${nStale})</button>` : ''}</div>
+      ${S.map(x => { const r = stale(x); return `<div class="srow">
+        <button class="sbtn" data-loadcalc="${x.id}"><b>${esc(x.cliente || 'Sin nombre')}</b><small>${esc(x.productName)} · ${money.format(x.capital)} · ${esc(new Date(x.at).toLocaleString('es-MX',{dateStyle:'short',timeStyle:'short'}))}${x.pendN ? ` · ${x.pendN} pend. × ${money.format(x.pendAmt)} = ${money.format((x.pendN||0)*(x.pendAmt||0))}` : ''}${x.rec ? ' · recalculado' : ''}</small></button>
+        <span class="sv">${money.format(x.pago)}<small>entrega ${money.format(x.entrega)}</small>${r ? `<small style="color:var(--danger)">hoy: ${money.format(r.pago)} · entrega ${money.format(r.entrega)}</small><button class="btn small" data-recalc="${x.id}">Recalcular</button>` : ''}</span>
         <button class="icon-btn" data-delcalc="${x.id}" aria-label="Borrar cálculo" title="Borrar"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
-      </div>`).join('')}
+      </div>`; }).join('')}
     </section>`;
   }
 
@@ -1025,7 +1039,8 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
             <div class="lgrid">
               <label class="field"><span>Pagos pendientes</span><input class="num" id="lcPn" data-lc="pendN" inputmode="numeric" autocomplete="off" placeholder="0" value="${Number(c.pendN) || ''}" style="text-align:right"><small id="lcPnHint">Periodos del crédito actual, máximo ${s.maxPend}</small></label>
               <label class="field"><span>Importe de cada pago</span><div class="money"><input id="lcPa" data-lc="pendAmt" data-money inputmode="decimal" autocomplete="off" placeholder="0.00" value="${fmt(c.pendAmt)}"></div></label>
-              <label class="field"><span>Seguro</span><div class="money"><input id="lcSeg" data-lc="seguro" data-money inputmode="decimal" autocomplete="off" placeholder="0.00" value="${fmt(c.seguro)}"></div><small>Se toma del producto; puedes cambiarlo</small></label>
+              <label class="field"><span>Seguro</span><div class="money"><input id="lcSeg" data-lc="seguro" data-money inputmode="decimal" autocomplete="off" placeholder="0.00" value="${fmt(c.seguro)}"></div><small>Se calcula con el capital (reglas en Ajustes); puedes cambiarlo</small></label>
+              <div class="field wide"><span>Total de pagos pendientes a descontar</span><strong id="lcPendTot">${money.format(calcLoan() ? calcLoan().pend : 0)}</strong><small>Periodos pendientes × importe de cada pago; se resta de lo que se entrega</small></div>
             </div>
             <div class="tools"><button class="btn primary" data-act="savecalc">Guardar cálculo</button><button class="btn" data-act="newcalc">Nuevo cálculo</button><span class="bkmsg" id="lcMsg"></span></div>
           </section>
@@ -1034,15 +1049,14 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
         <aside class="lout" id="loanOut">${loanOutHTML(calcLoan())}</aside>
       </div>
 
-      <div class="sec-head" style="margin-top:28px"><div><h2>Productos de préstamo</h2><p>Cada producto tiene su tipo (diario, semanal, quincenal o mensual), su plazo, su % de interés mensual y el seguro que se descuenta. Los cambios se guardan solos.</p></div></div>
+      <div class="sec-head" style="margin-top:28px"><div><h2>Productos de préstamo</h2><p>Cada producto tiene su tipo (diario, semanal, quincenal o mensual), su plazo, y su % de interés mensual. Los cambios se guardan solos.</p></div></div>
       <div class="panel lplist">
-        <div class="lprow lphead"><span>Producto</span><span>Tipo</span><span style="text-align:right">Plazo</span><span style="text-align:right">% mensual</span><span style="text-align:right">Seguro</span><span></span></div>
+        <div class="lprow lphead"><span>Producto</span><span>Tipo</span><span style="text-align:right">Plazo</span><span style="text-align:right">% mensual</span><span></span></div>
         ${L.products.map(p => `<div class="lprow">
           <label class="field a-n"><span class="mlbl">Producto</span><input class="txt" id="lpn-${p.id}" data-lp="${p.id}|name" value="${esc(p.name)}" maxlength="30" aria-label="Nombre del producto"></label>
           <label class="field a-k"><span class="mlbl">Tipo</span><select class="sel" data-lp="${p.id}|kind" aria-label="Tipo">${kindOpts(p.kind)}</select></label>
           <label class="field a-t"><span class="mlbl">Plazo (${kindOf(p).many})</span><input class="num" data-lp="${p.id}|n" inputmode="numeric" value="${Number(p.n) || 1}" aria-label="Plazo"></label>
           <label class="field a-r"><span class="mlbl">% mensual</span><div class="pctin"><input class="num" data-lp="${p.id}|rate" inputmode="decimal" value="${Number(p.rate) || 0}" aria-label="% de interés mensual"></div></label>
-          <label class="field a-s"><span class="mlbl">Seguro</span><div class="money"><input data-lp="${p.id}|seguro" data-money inputmode="decimal" value="${fmt(p.seguro)}" placeholder="0.00" aria-label="Seguro"></div></label>
           <span class="a-x">${confirmKey === 'lp:'+p.id
             ? `<span class="confirm"><button class="btn small danger solid" data-dellp="${p.id}">Borrar</button><button class="btn small" data-act="noconfirm">No</button></span>`
             : `<button class="btn small danger" data-asklp="${p.id}">Borrar</button>`}</span>
@@ -1055,11 +1069,18 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
         <label class="field"><span>IVA</span><div class="pctin"><input class="num" data-ls="iva" inputmode="decimal" value="${Number(s.iva) || 0}"></div></label>
         <label class="field"><span>Semanas por mes</span><input class="num" data-ls="semanasMes" inputmode="decimal" value="${Number(s.semanasMes) || 4}"><small>Semanales: % ÷ esto</small></label>
         <label class="field"><span>Días por mes</span><input class="num" data-ls="diasMes" inputmode="decimal" value="${Number(s.diasMes) || 30}"><small>Diarios: % ÷ esto</small></label>
-        <label class="field"><span>Máx. pagos pendientes</span><input class="num" data-ls="maxPend" inputmode="numeric" value="${Number(s.maxPend) || 0}"></label>      </div>
-      <p class="hint">Quincenales: % ÷ 2. Mensuales: el % se cobra completo cada mes.</p>`;
+        <label class="field"><span>Quincenas por mes</span><input class="num" data-ls="quincenasMes" inputmode="decimal" value="${Number(s.quincenasMes) || 2}"><small>Quincenales: % ÷ esto</small></label>
+        <label class="field"><span>Máx. pagos pendientes</span><input class="num" data-ls="maxPend" inputmode="numeric" value="${Number(s.maxPend) || 0}"></label>
+        <label class="field"><span>Seguro: % desde el capital</span><div class="money"><input data-ls="seguroLimite" inputmode="decimal" value="${Number(s.seguroLimite) || 0}"></div><small>Antes de este capital, seguro fijo</small></label>
+        <label class="field"><span>Seguro fijo</span><div class="money"><input data-ls="seguroFijo" inputmode="decimal" value="${Number(s.seguroFijo) || 0}"></div><small>Capital menor al límite</small></label>
+        <label class="field"><span>Seguro % del capital</span><div class="pctin"><input class="num" data-ls="seguroPct" inputmode="decimal" value="${Number(s.seguroPct) || 0}"></div><small>Capital igual o mayor al límite</small></label>
+      </div>
+      <p class="hint">Mensuales: el % se cobra completo cada mes.</p>`;
   }
   function refreshLoan(){
     const o = $('#loanOut'); if (o) o.innerHTML = loanOutHTML(calcLoan());
+    const sv = main.querySelector('section.saved'); if (sv) sv.outerHTML = savedHTML();
+    const pt = $('#lcPendTot'); if (pt){ const r = calcLoan(); pt.textContent = money.format(r ? r.pend : 0); }
     const h = $('#lcPnHint'); if (h) h.textContent = `Periodos del crédito actual, máximo ${state.loan.settings.maxPend}`;
     const m = $('#lcMsg'); if (m) m.textContent = '';
   }
@@ -1082,6 +1103,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
       if (f === 'cliente') c.cliente = el.value;
       else if (f === 'pendN') c.pendN = Math.max(0, Math.floor(parseAmt(el.value)));
       else c[f] = round2(Math.max(0, parseAmt(el.value)));
+      if (f === 'capital'){ c.seguro = autoSeguro(c.capital); const si = $('#lcSeg'); if (si) si.value = c.seguro ? num.format(c.seguro) : ''; }
       refreshLoan(); save();
     }
     else if (d.lp && el.tagName !== 'SELECT'){
@@ -1089,10 +1111,13 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
       if (f === 'name') p.name = el.value;
       else if (f === 'n') p.n = Math.max(1, Math.floor(parseAmt(el.value)) || 1);
       else p[f] = round2(Math.max(0, parseAmt(el.value)));
-      if (f === 'seguro' && state.loan.calc.productId === id){ state.loan.calc.seguro = p.seguro; const si = $('#lcSeg'); if (si) si.value = p.seguro ? num.format(p.seguro) : ''; }
       refreshProdOpts(); refreshLoan(); save();
     }
-    else if (d.ls && el.tagName !== 'SELECT'){ state.loan.settings[d.ls] = round2(Math.max(0, parseAmt(el.value))); refreshLoan(); save(); }
+    else if (d.ls && el.tagName !== 'SELECT'){
+      state.loan.settings[d.ls] = round2(Math.max(0, parseAmt(el.value)));
+      if (/^seguro/.test(d.ls)){ const c = state.loan.calc; c.seguro = autoSeguro(c.capital); const si = $('#lcSeg'); if (si) si.value = c.seguro ? num.format(c.seguro) : ''; }
+      refreshLoan(); save();
+    }
   });
   main.addEventListener('change', e => {
     const el = e.target, d = el.dataset;
@@ -1102,7 +1127,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     else if (d.lmin){ renderTabla(); }
     else if (d.lc === 'productId'){
       const c = state.loan.calc, p = LP(el.value); c.productId = el.value;
-      if (p){ c.seguro = Number(p.seguro) || 0; const si = $('#lcSeg'); if (si) si.value = c.seguro ? num.format(c.seguro) : ''; }
+      if (p){ c.seguro = autoSeguro(c.capital); const si = $('#lcSeg'); if (si) si.value = c.seguro ? num.format(c.seguro) : ''; }
       refreshLoan(); save();
     }
     else if (d.lp && el.tagName === 'SELECT'){ const p = LP(d.lp.split('|')[0]); if (!p) return; p.kind = el.value; save(); renderPrestamos(); }
@@ -1159,13 +1184,13 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     else if (d.act === 'savecalc'){
       const r = calcLoan(); if (!r) return;
       const c = state.loan.calc;
-      state.loan.saved.unshift({id: uid(), at: new Date().toISOString(), cliente: c.cliente.trim(), productId: r.p.id, productName: r.p.name, capital: r.cap, pendN: r.pendN, pendAmt: r.pendAmt, seguro: r.seg, deuda: r.deuda, pago: r.pago, entrega: r.entrega});
+      state.loan.saved.unshift({id: uid(), at: new Date().toISOString(), cliente: c.cliente.trim(), productId: r.p.id, productName: r.p.name, capital: r.cap, pendN: r.pendN, pendAmt: r.pendAmt, pend: r.pend, seguro: r.seg, deuda: r.deuda, pago: r.pago, entrega: r.entrega});
       state.loan.saved = state.loan.saved.slice(0, 200);
       save(); renderPrestamos(); const m = $('#lcMsg'); if (m) m.textContent = 'Guardado en la lista de abajo.';
     }
     else if (d.act === 'newcalc'){
       const c = state.loan.calc, p = LP(c.productId) || state.loan.products[0];
-      Object.assign(c, {cliente:'', capital:0, pendN:0, pendAmt:0, seguro: p ? Number(p.seguro) || 0 : 0});
+      Object.assign(c, {cliente:'', capital:0, pendN:0, pendAmt:0, seguro: autoSeguro(0)});
       save(); renderPrestamos(); const f = $('#lcCli'); if (f) f.focus();
     }
     else if (d.loadcalc){
@@ -1176,8 +1201,19 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
       save(); renderPrestamos(); window.scrollTo({top:0, behavior:'smooth'});
     }
     else if (d.delcalc){ state.loan.saved = state.loan.saved.filter(s => s.id !== d.delcalc); save(); renderPrestamos(); }
+    else if (d.recalc || d.act === 'recalcall'){
+      const list = d.recalc ? state.loan.saved.filter(s => s.id === d.recalc) : state.loan.saved;
+      let n = 0;
+      list.forEach(x => {
+        const r = calcLoan(x); if (!r || !LP(x.productId)) return;
+        const seguro = autoSeguro(r.cap), r2 = calcLoan(Object.assign({}, x, {seguro}));
+        if (r2.pago === x.pago && r2.entrega === x.entrega && r2.deuda === x.deuda && seguro === x.seguro) return;
+        Object.assign(x, {productName: r2.p.name, pendN: r2.pendN, pend: r2.pend, seguro, deuda: r2.deuda, pago: r2.pago, entrega: r2.entrega, rec: new Date().toISOString()}); n++;
+      });
+      save(); renderPrestamos(); const m = $('#lcMsg'); if (m) m.textContent = n ? `Recalculado${n > 1 ? 's ' + n : ''} con los porcentajes y ajustes de hoy.` : 'No hubo cambios que recalcular.';
+    }
     else if (d.act === 'addlp'){
-      const p = {id: uid(), name: 'Nuevo', kind: 'semanal', n: 12, rate: 18, seguro: 100};
+      const p = {id: uid(), name: 'Nuevo', kind: 'semanal', n: 12, rate: 18};
       state.loan.products.push(p); save(); renderPrestamos();
       const n = document.getElementById('lpn-'+p.id); if (n){ n.focus(); n.select(); }
     }
@@ -1185,7 +1221,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     else if (d.dellp){
       state.loan.products = state.loan.products.filter(p => p.id !== d.dellp); confirmKey = null;
       const c = state.loan.calc;
-      if (!LP(c.productId) && state.loan.products[0]){ c.productId = state.loan.products[0].id; c.seguro = Number(state.loan.products[0].seguro) || 0; }
+      if (!LP(c.productId) && state.loan.products[0]){ c.productId = state.loan.products[0].id; c.seguro = autoSeguro(c.capital); }
       save(); renderPrestamos();
     }
   });
@@ -1220,7 +1256,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     if (Array.isArray(cat.loanProducts)) state.loan.products = cat.loanProducts;
     if (cat.loanSettings) state.loan.settings = Object.assign({}, state.loan.settings, cat.loanSettings);
     const c = state.loan.calc, first = state.loan.products[0];
-    if (first && !state.loan.products.some(p => p.id === c.productId)){ c.productId = first.id; c.seguro = Number(first.seguro) || 0; }
+    if (first && !state.loan.products.some(p => p.id === c.productId)){ c.productId = first.id; c.seguro = autoSeguro(c.capital); }
   }
   function applyCatalog(cat){
     if (!cat) return;
