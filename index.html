@@ -1403,7 +1403,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
 (function(){
   const TEL_URL = '';                       // URL del servidor (termina en /exec). Vacía = modo autónomo: los datos se quedan solo en cada equipo.
   const ADMIN_WA = '';                      // (opcional) tu WhatsApp de 10 dígitos para que el usuario pueda enviarte su reporte de uso
-  const AVISO = { responsable:'José Israel Barranco Navarro', domicilio:'', correo:'' };   // obligatorios: se completan antes de encender el acceso
+  const AVISO = { responsable:'José Israel Barranco Navarro', domicilio:'Lago Chapultepec 145, Los Manantiales', correo:'resaca2@yahoo.com.mx' };   // obligatorios: se completan antes de encender el acceso
   const MODO = TEL_URL ? 'servidor' : 'local';
   const SESION_MAX = 20*60*1000, INACTIVO = 3*60*1000, CONFIRMAR_CADA = 24*3600*1000;
   if (!AVISO.responsable || !AVISO.domicilio || !AVISO.correo){ console.warn('Acceso apagado: falta completar los datos del aviso de privacidad.'); return; }
@@ -1608,7 +1608,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
 <script>
 // Buscador de actualizaciones: revisa version.json al abrir, cada 30 min, al volver a la app y al recuperar internet.
 (function(){
-  const N=9, BUILD='2026-12-13-1', EVERY=30*60*1000, MIN_GAP=60*1000;
+  const N=10, BUILD='2026-12-13-2', EVERY=30*60*1000, MIN_GAP=60*1000;
   let last=0, busy=false, pending=null;
   const el=document.getElementById('appVer');
   function paint(msg){
