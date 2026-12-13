@@ -1404,6 +1404,8 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
   const TEL_URL = '';                       // URL del servidor (termina en /exec). Vacía = modo autónomo: los datos se quedan solo en cada equipo.
   const ADMIN_WA = '';                      // (opcional) tu WhatsApp de 10 dígitos para que el usuario pueda enviarte su reporte de uso
   const AVISO = { responsable:'José Israel Barranco Navarro', domicilio:'Lago Chapultepec 145, Los Manantiales', correo:'resaca2@yahoo.com.mx' };   // obligatorios: se completan antes de encender el acceso
+  const REPORTE_URL = '';                   // (opcional) URL de tu hoja privada (Apps Script, termina en /exec): recibe registros, accesos y uso. Vacía = los datos se quedan solo en cada equipo
+  const REPORTA = !!REPORTE_URL && !TEL_URL;
   const MODO = TEL_URL ? 'servidor' : 'local';
   const SESION_MAX = 20*60*1000, INACTIVO = 3*60*1000, CONFIRMAR_CADA = 24*3600*1000;
   if (!AVISO.responsable || !AVISO.domicilio || !AVISO.correo){ console.warn('Acceso apagado: falta completar los datos del aviso de privacidad.'); return; }
@@ -1421,12 +1423,13 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
   // Modo autónomo: todo se guarda en este equipo (localStorage). Los interruptores salen de version.json (tu GitHub), sin servidores de terceros.
   const lu = () => LS.get('tel_u'), su = u => LS.set('tel_u', u);
   const nuevoToken = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2,'0')).join('');
-  const local = async p => {
+  const local0 = async p => {
     const now = Date.now(), u = lu(), C = LS.get('tel_cfg') || {}, cel = cel10(p.cel);
     if (p.a === 'config'){
       let j = C;
       try { const r = await fetch('version.json?t=' + now, {cache:'no-store'}); if (r.ok){ j = await r.json(); LS.set('tel_cfg', j); } } catch(e){}
       if (u && now - Number(u.ultimo_acceso || u.alta) > 365*864e5){ LS.del('tel_u'); LS.del('tel_s'); LS.del('tel_log'); LS.del('tel_ev'); }   // 12 meses sin uso: se borran
+      if (REPORTA && u) setTimeout(vaciarCola, 0);
       return {ok:true, acceso:j.acceso === true, cobro:j.cobro === true, avisoV:String(j.aviso_version || '1'), whatsapp:ADMIN_WA, precio:Number(j.precio) || 0, prueba:Number(j.prueba_dias) || 7};
     }
     if (p.a === 'registro' || p.a === 'actualizar'){
@@ -1439,7 +1442,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
         return {ok:true, token:t};
       }
       if (!u || u.token !== p.token) return {ok:false, error:'token'};
-      Object.assign(u, {nombre, cel:n, aviso_version:p.avisoV, aviso_fecha:now}); su(u); return {ok:true, paso:'listo'};
+      const ant = u.cel; Object.assign(u, {nombre, cel:n, aviso_version:p.avisoV, aviso_fecha:now}); su(u); return {ok:true, paso:'listo', ant};
     }
     if (!u || !p.token || u.token !== p.token) return {ok:false, error:'token'};
     if (p.a === 'sesion'){
@@ -1458,6 +1461,41 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     }
     return {ok:false, error:'accion'};
   };
+  // Reporte privado al administrador (solo si REPORTE_URL existe y el usuario aceptó el aviso vigente, que lo explica)
+  let enviando = false;
+  async function vaciarCola(){
+    if (!REPORTA || enviando || (navigator.onLine === false)) return;
+    enviando = true;
+    try {
+      let q = LS.get('tel_q') || [];
+      while (q.length){
+        try { await fetch(REPORTE_URL + '?' + new URLSearchParams(Object.assign({a:'reportar'}, q[0])), {mode:'no-cors', cache:'no-store'}); }
+        catch(e){ break; }
+        q = (LS.get('tel_q') || []).slice(1); LS.set('tel_q', q);
+      }
+    } finally { enviando = false; }
+  }
+  function espejo(p, r){
+    if (!REPORTA || !r || !r.ok) return;
+    const u = lu(), C = LS.get('tel_cfg') || {};
+    if (!u || C.reporta !== true || String(u.aviso_version) !== String(C.aviso_version || '1')) return;
+    let it = null;
+    if (p.a === 'registro') it = {tipo:'alta', cel:u.cel, nombre:u.nombre, aviso:'1', avisoV:u.aviso_version, desde:u.alta};
+    else if (p.a === 'actualizar') it = {tipo:'alta', cel:u.cel, nombre:u.nombre, aviso:'1', avisoV:u.aviso_version, desde:u.alta, ant:r.ant && r.ant !== u.cel ? r.ant : ''};
+    else if (p.a === 'sesion') it = {tipo:'acceso', cel:u.cel, nombre:u.nombre, avisoV:u.aviso_version, desde:u.alta};
+    else if (p.a === 'cierre') it = {tipo:'cierre', cel:u.cel, min:p.min, motivo:p.motivo || ''};
+    else if (p.a === 'evento') it = {tipo:'evento', cel:u.cel, ev:p.ev, det:p.det || ''};
+    if (!it) return;
+    const q = LS.get('tel_q') || []; q.push(it); LS.set('tel_q', q.slice(-300)); vaciarCola();
+  }
+  const local = async p => { const r = await local0(p); try { espejo(p, r); } catch(e){} return r; };
+  window.addEventListener('online', vaciarCola);
+  // Puente para las sugerencias y reportes de falla: llegan a la hoja privada del administrador si el usuario ya aceptó el aviso vigente
+  window.CalcReporte = {
+    correo: AVISO.correo,
+    puede(){ if (!REPORTA) return false; const u = lu(), C = LS.get('tel_cfg') || {}; return !!u && C.reporta === true && String(u.aviso_version) === String(C.aviso_version || '1'); },
+    enviar(it){ const u = lu(); if (!u) return false; const q = LS.get('tel_q') || []; q.push(Object.assign({cel:u.cel, nombre:u.nombre}, it)); LS.set('tel_q', q.slice(-300)); vaciarCola(); return true; }
+  };
   const api = p => MODO === 'servidor' ? remoto(p) : local(p);
   function reporteURL(){
     const u = lu(); if (!ADMIN_WA || !u) return '';
@@ -1475,14 +1513,14 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     return '<h3>Aviso de privacidad</h3><p><b>Responsable:</b> '+esc(AVISO.responsable)+'. <b>Domicilio:</b> '+esc(AVISO.domicilio)+'.</p>'
     +'<p><b>Datos que recabamos:</b> nombre completo, número de celular, y la fecha, hora y duración de cada uso de la calculadora.</p>'
     +(MODO==='local'
-      ? '<p><b>Para qué los usamos:</b> identificarte, controlar el tiempo de cada sesión y mostrarte tus propias estadísticas de uso.</p><p><b>Dónde se guardan:</b> solo en este equipo (teléfono, tableta o computadora). No se envían a ningún servidor. Solo llegan al administrador si tú decides enviarle tu reporte de uso.</p><p><b>Con quién los compartimos:</b> con nadie. No vendemos tus datos. Solo los entregaríamos a una autoridad que lo exija por ley.</p><p><b>Cuánto tiempo los conservamos:</b> hasta 12 meses sin usar la calculadora; después se eliminan solos. También puedes borrarlos cuando quieras limpiando los datos de la app.</p>'
+      ? '<p><b>Para qué los usamos:</b> identificarte, controlar el tiempo de cada sesión y mostrarte tus propias estadísticas de uso.</p>'+(REPORTA ? '<p><b>Dónde se guardan:</b> en este equipo y en un registro privado del administrador, al que solo él tiene acceso. Se envían tu nombre, celular, fecha, hora y duración de cada uso, y qué funciones de la calculadora usas. Nunca se envían montos ni datos de tus clientes.</p>' : '<p><b>Dónde se guardan:</b> solo en este equipo (teléfono, tableta o computadora). No se envían a ningún servidor. Solo llegan al administrador si tú decides enviarle tu reporte de uso.</p>')+'<p><b>Con quién los compartimos:</b> con nadie. No vendemos tus datos. Solo los entregaríamos a una autoridad que lo exija por ley.</p><p><b>Cuánto tiempo los conservamos:</b> '+(REPORTA ? 'hasta 12 meses después de tu último acceso; después se eliminan. Puedes pedir que borren tus datos del registro del administrador escribiendo al correo de abajo.</p>' : 'hasta 12 meses sin usar la calculadora; después se eliminan solos. También puedes borrarlos cuando quieras limpiando los datos de la app.</p>')+''
       : '<p><b>Para qué los usamos:</b> identificarte, enviarte tu código de acceso por WhatsApp, controlar el uso de la calculadora, contactarte sobre tu cuenta y mejorar el servicio.</p><p><b>Con quién los compartimos:</b> con nadie. No vendemos tus datos. Solo los entregaríamos a una autoridad que lo exija por ley.</p><p><b>Cuánto tiempo los conservamos:</b> hasta 12 meses después de tu último acceso; después se eliminan. Si solo la usaste una vez, conservamos tus datos de registro durante ese mismo plazo.</p>')
     +'<p><b>Tus derechos:</b> puedes acceder, rectificar, cancelar u oponerte al uso de tus datos (derechos ARCO) y revocar tu consentimiento escribiendo a '+esc(AVISO.correo)+'.</p>'
     +'<p><b>Cambios:</b> si este aviso cambia, te lo mostraremos de nuevo para que lo aceptes.</p><p style="color:var(--muted)">Llegaste al final del aviso.</p>';
   }
   function pantRegistro(titulo){
     const listo = reg.av && reg.c1 && reg.c2 && !busy;
-    show('<h2>'+esc(titulo)+'</h2><p class="ok">'+(MODO==='local'?'Necesitamos tu nombre y tu celular para darte acceso. Tus datos se quedan solo en este equipo.':'Necesitamos tu nombre y tu celular con WhatsApp para darte acceso.')+'</p>'
+    show('<h2>'+esc(titulo)+'</h2><p class="ok">'+(MODO==='local'?'Necesitamos tu nombre y tu celular para darte acceso.'+(REPORTA ? ' Tu nombre, celular y uso se registran de forma privada para el administrador.' : ' Tus datos se quedan solo en este equipo.')+'':'Necesitamos tu nombre y tu celular con WhatsApp para darte acceso.')+'</p>'
       +'<label>Nombre completo<input class="inp" id="tgNom" autocomplete="name" maxlength="80" value="'+esc(reg.nombre)+'"></label>'
       +'<label>Celular (10 dígitos)<input class="inp" id="tgCel" inputmode="tel" autocomplete="tel" maxlength="14" value="'+esc(reg.cel)+'"></label>'
       +'<button class="b'+(reg.av?'':' p')+'" data-g="aviso">'+(reg.av?'Aviso revisado ✓ (volver a leerlo)':'1. Revisar aviso de privacidad')+'</button>'
@@ -1608,7 +1646,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
 <script>
 // Buscador de actualizaciones: revisa version.json al abrir, cada 30 min, al volver a la app y al recuperar internet.
 (function(){
-  const N=10, BUILD='2026-12-13-2', EVERY=30*60*1000, MIN_GAP=60*1000;
+  const N=11, BUILD='2026-12-13-3', EVERY=30*60*1000, MIN_GAP=60*1000;
   let last=0, busy=false, pending=null;
   const el=document.getElementById('appVer');
   function paint(msg){
@@ -1617,16 +1655,40 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     el.querySelector('#updCheck').onclick=()=>check(true);
     el.querySelector('#sugBtn').onclick=suggest;
   }
-  // Sugerencias de mejora: se escriben aquí y se mandan con el menú de compartir del teléfono (o se copian). No se envía nada a ningún servidor.
+  // Sugerencias de mejora y reportes de falla en el cálculo: llegan al administrador. Si aún no hay registro privado, se comparten o se mandan por correo.
+  function ultimoCalculo(){
+    try {
+      const st = JSON.parse(localStorage.getItem('com_state2') || 'null'), c = st && st.loan && st.loan.calc; if(!c) return '';
+      const pr = (st.loan.products || []).find(x => x.id === c.productId);
+      return (pr ? pr.name : 'producto') + ' · capital ' + c.capital + ' · pagos pendientes ' + (c.pendN||0) + ' × ' + (c.pendAmt||0) + ' · seguro ' + c.seguro;
+    } catch(e){ return ''; }
+  }
   function suggest(){
-    el.innerHTML='<div style="display:grid;gap:8px;width:100%;max-width:420px"><label for="sugTxt" style="font-weight:700;color:var(--ink)">¿Qué mejorarías de la calculadora?</label><textarea id="sugTxt" rows="4" maxlength="800" style="font:inherit;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink)"></textarea><div style="display:flex;gap:8px;justify-content:center"><button type="button" id="sugSend">Enviar</button><button type="button" id="sugCancel">Cancelar</button></div><span id="sugMsg"></span></div>';
+    const css='font:inherit;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink)';
+    el.innerHTML='<div style="display:grid;gap:8px;width:100%;max-width:420px;text-align:left">'
+      +'<label for="sugCls" style="font-weight:700;color:var(--ink)">¿Qué quieres enviar?</label>'
+      +'<select id="sugCls" style="'+css+'"><option value="mejora">Sugerencia de mejora</option><option value="falla">Falla en un cálculo</option></select>'
+      +'<label for="sugTxt" id="sugLbl" style="font-weight:700;color:var(--ink)">¿Qué mejorarías de la calculadora?</label>'
+      +'<textarea id="sugTxt" rows="4" maxlength="600" style="'+css+'"></textarea>'
+      +'<label id="sugCalcW" hidden style="display:flex;gap:8px;align-items:flex-start;color:var(--ink)"><input type="checkbox" id="sugCalc" style="margin-top:3px"><span>Incluir mi último cálculo de préstamo (producto, capital y pagos pendientes) para que lo revisen. No incluye el nombre de tu cliente.</span></label>'
+      +'<div id="sugMsg" role="status" style="color:var(--muted);min-height:1.2em"></div>'
+      +'<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button type="button" id="sugCancel">Cancelar</button><button type="button" id="sugMail">Por correo</button><button type="button" id="sugSend" style="font-weight:800">Enviar</button></div></div>';
+    const cls=el.querySelector('#sugCls'), lbl=el.querySelector('#sugLbl'), msg=el.querySelector('#sugMsg');
+    cls.onchange=()=>{ const f=cls.value==='falla'; lbl.textContent=f?'¿Qué cálculo salió mal y qué esperabas?':'¿Qué mejorarías de la calculadora?'; el.querySelector('#sugCalcW').hidden=!f; };
     el.querySelector('#sugCancel').onclick=()=>paint('');
+    const armar=()=>{
+      const t=el.querySelector('#sugTxt').value.trim(); if(!t){ msg.textContent='Escribe tu mensaje.'; return null; }
+      const clase=cls.value, calc=(clase==='falla'&&el.querySelector('#sugCalc').checked)?ultimoCalculo():'';
+      const txt=(clase==='falla'?'Falla en el cálculo':'Sugerencia')+' — Calculadora (actualización '+N+', versión '+BUILD+'):\n'+t+(calc?'\nÚltimo cálculo: '+calc:'');
+      return {t,clase,calc,txt};
+    };
+    el.querySelector('#sugMail').onclick=()=>{ const x=armar(); if(!x) return; const to=(window.CalcReporte&&window.CalcReporte.correo)||''; if(!to){ msg.textContent='Este equipo no tiene correo de contacto configurado.'; return; } location.href='mailto:'+to+'?subject='+encodeURIComponent(x.clase==='falla'?'Falla en el cálculo — Calculadora':'Sugerencia — Calculadora')+'&body='+encodeURIComponent(x.txt); };
     el.querySelector('#sugSend').onclick=async()=>{
-      const t=el.querySelector('#sugTxt').value.trim(); if(!t) return;
-      const txt='Sugerencia para la Calculadora (actualización '+N+', versión '+BUILD+'):\n'+t;
-      try{ if(navigator.share){ await navigator.share({text:txt}); return paint('gracias por tu sugerencia'); } }catch(e){ if(e&&e.name==='AbortError') return; }
-      try{ await navigator.clipboard.writeText(txt); paint('sugerencia copiada, pégala y mándala al administrador'); }
-      catch(e){ el.querySelector('#sugMsg').textContent='No se pudo copiar. Selecciona el texto y cópialo.'; }
+      const x=armar(); if(!x) return;
+      try{ if(window.CalcReporte&&window.CalcReporte.puede()){ window.CalcReporte.enviar({tipo:'sugerencia',clase:x.clase,txt:x.t.slice(0,600),calc:x.calc.slice(0,200),v:N+' '+BUILD}); return paint('enviada al administrador, gracias'); } }catch(e){}
+      try{ if(navigator.share){ await navigator.share({text:x.txt}); return paint('gracias por tu mensaje'); } }catch(e){ if(e&&e.name==='AbortError') return; }
+      try{ await navigator.clipboard.writeText(x.txt); paint('mensaje copiado, pégalo y mándalo al administrador'); }
+      catch(e){ msg.textContent='No se pudo copiar. Usa «Por correo» o selecciona el texto.'; }
     };
   }
   // Actualización automática: se instala sola cuando nadie está usando la app (pantalla bloqueada, app en segundo plano

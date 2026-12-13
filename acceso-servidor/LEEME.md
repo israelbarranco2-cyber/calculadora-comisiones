@@ -14,3 +14,13 @@
 - Hoja **Codigos**: el código de cada solicitud con un enlace «Enviar por WhatsApp» listo; lo tocas y mandas el mensaje.
 - Interruptores en **Config**: `acceso_activo`, `cobro_activo`, `prueba_dias`, `retencion_meses`, `precio`, `aviso_version`. Si cambias el texto del aviso, sube `aviso_version` y todos lo volverán a aceptar.
 - Para cobrar: pon `cobro_activo = SI` y escribe en `pagado_hasta` de la hoja Usuarios la fecha hasta la que pagó cada persona.
+
+## Registro privado para el administrador (modo recomendado)
+Los usuarios entran al instante, sin código. Cada equipo guarda sus datos y además avisa a tu hoja privada: registro (nombre, celular), cada acceso, minutos de uso y qué funciones usa. Nunca envía montos ni clientes.
+1. Haz los pasos 1 a 4 de arriba (hoja privada, pegar `Codigo.gs`, ejecutar `instalar`, implementar como aplicación web con acceso «cualquier persona»).
+2. En la hoja **Config** escribe `aviso_version` = `2` (debe coincidir con `aviso_version` de `version.json`).
+3. En `index.html` pega la URL en `REPORTE_URL` (deja `TEL_URL` vacío) y en `version.json` pon `"reporta": true` y `"aviso_version": "2"`.
+4. Los usuarios verán el aviso nuevo, que explica el registro, y desde que lo acepten empiezan a aparecer en tu hoja.
+- Si cambias el texto del aviso, sube `aviso_version` en `version.json` y en la hoja Config.
+- Para dejar de recibir datos: `"reporta": false` en `version.json`.
+- Límite anti-abuso: la hoja acepta hasta 200 avisos por celular cada hora.

@@ -9,6 +9,7 @@ const COLS = {
   Accesos:  ['fecha','hora','celular','nombre','minutos','motivo'],
   Eventos:  ['fecha','hora','id','evento','detalle'],
   Codigos:  ['celular','codigo','creado','vence','intentos','usado','enviar_por_whatsapp'],
+  Sugerencias: ['fecha','hora','celular','nombre','clase','texto','calculo','version','estado'],
   Config:   ['clave','valor']
 };
 const CONFIG_INICIAL = [
@@ -46,7 +47,9 @@ function resumen_(ss) {
     ['Cierres por inactividad (3 min)', '=COUNTIF(Accesos!F2:F,"inactividad")'],
     ['Cierres por tope (20 min)', '=COUNTIF(Accesos!F2:F,"tope")'],
     ['Códigos pedidos', '=COUNTA(Codigos!A2:A)'],
-    ['Códigos usados', '=COUNTIF(Codigos!F2:F,"SI")']
+    ['Códigos usados', '=COUNTIF(Codigos!F2:F,"SI")'],
+    ['Sugerencias nuevas', '=COUNTIF(Sugerencias!I2:I,"nuevo")'],
+    ['Fallas de cálculo reportadas', '=COUNTIF(Sugerencias!E2:E,"falla")']
   ];
   f.forEach((r, i) => { h.getRange(i + 1, 1).setValue(r[0]); if (i === 0) h.getRange(1, 2).setValue(r[1]); else h.getRange(i + 1, 2).setFormula(r[1]); });
   h.getRange(1, 4).setFormula('=IFERROR(QUERY(Eventos!D2:E,"select D, E, count(D) where D is not null group by D, E order by count(D) desc label count(D) \'veces\'",0),"Sin eventos todavía")');
@@ -54,6 +57,7 @@ function resumen_(ss) {
 function doGet(e) { return salida_(manejar_((e && e.parameter) || {})); }
 function salida_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 
+const seguro_ = t => { t = String(t || ''); return /^[=+\-@\t\r]/.test(t) ? "'" + t : t; };   // evita fórmulas inyectadas en tu hoja
 const cel10 = v => String(v || '').replace(/\D/g, '').slice(-10);
 const ahora = () => Date.now();
 function hash_(s) {
@@ -83,6 +87,7 @@ function manejar_(p) {
       case 'cierre':     return cierre_(p);
       case 'evento':     return evento_(p);
       case 'actualizar': return actualizar_(p);
+      case 'reportar':   return reportar_(p);
       default:           return { ok: false, error: 'accion' };
     }
   } catch (err) { return { ok: false, error: 'servidor' }; }
@@ -108,7 +113,7 @@ function registro_(p) {
   if (p.aviso !== '1' || p.avisoV !== cfg_('aviso_version')) return { ok: false, error: 'aviso' };
   const r = generarCodigo_(cel); if (!r.ok) return r;
   const u = usuario_(cel), d = u.d || { celular: cel, alta: ahora(), accesos: 0, minutos_total: 0 };
-  Object.assign(d, { celular: cel, nombre, aviso_version: p.avisoV, aviso_fecha: ahora() });
+  Object.assign(d, { celular: cel, nombre: seguro_(nombre), aviso_version: p.avisoV, aviso_fecha: ahora() });
   if (u.fila) guardar_(u.t.h, u.t.cab, u.fila, d); else u.t.h.appendRow(COLS.Usuarios.map(c => d[c] === undefined ? '' : d[c]));
   return r;
 }
@@ -178,6 +183,61 @@ function actualizar_(p) {     // cambio de nombre o de celular: pide aviso otra 
   if (cambia) Object.assign(u.d, { token_hash: '', token_vence: 0 });
   guardar_(u.t.h, u.t.cab, u.fila, u.d);
   return cambia ? { ok: true, paso: 'codigo', cel: ncel } : { ok: true, paso: 'listo' };
+}
+function limite_(cel) {       // freno anti-abuso: máximo 200 avisos por celular cada hora
+  const c = CacheService.getScriptCache(), k = 'r' + cel, n = Number(c.get(k) || 0);
+  if (n >= 200) return false;
+  c.put(k, String(n + 1), 3600); return true;
+}
+// Modo autónomo con registro para el administrador: el equipo del usuario avisa su registro, sus accesos y su uso.
+// Solo envía datos tras aceptar el aviso vigente. Nunca recibe montos ni nombres de clientes.
+function reportar_(p) {
+  const cel = cel10(p.cel); if (cel.length !== 10) return { ok: false, error: 'celular' };
+  if (!limite_(cel)) return { ok: false, error: 'limite' };
+  const tipo = String(p.tipo || ''), nombre = String(p.nombre || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+  let u = usuario_(cel);
+  if (tipo === 'alta' || tipo === 'acceso') {
+    if (nombre.split(' ').length < 2 || nombre.length < 6) return { ok: false, error: 'nombre' };
+    if (String(p.avisoV) !== cfg_('aviso_version')) return { ok: false, error: 'aviso' };
+    if (tipo === 'alta' && p.aviso !== '1') return { ok: false, error: 'aviso' };
+    const ant = cel10(p.ant);
+    if (!u.fila && ant.length === 10 && ant !== cel) {          // cambió de celular: el historial lo sigue
+      const v = usuario_(ant);
+      if (v.fila) {
+        v.d.celular = cel; guardar_(v.t.h, v.t.cab, v.fila, v.d);
+        const ac = filas_('Accesos'); ac.filas.filter(f => String(f.d.celular) === ant).forEach(f => ac.h.getRange(f.fila, 3).setValue(cel));
+        u = usuario_(cel);
+      }
+    }
+    const d = u.d || { celular: cel, alta: Number(p.desde) || ahora(), accesos: 0, minutos_total: 0 };
+    Object.assign(d, { celular: cel, nombre: seguro_(nombre), aviso_version: String(p.avisoV) });
+    if (tipo === 'alta') d.aviso_fecha = ahora();
+    if (tipo === 'acceso') { d.ultimo_acceso = ahora(); d.accesos = Number(d.accesos) + 1; }
+    if (u.fila) guardar_(u.t.h, u.t.cab, u.fila, d); else u.t.h.appendRow(COLS.Usuarios.map(c => d[c] === undefined ? '' : d[c]));
+    return { ok: true };
+  }
+  if (!u.fila) return { ok: false, error: 'usuario' };
+  const dt = new Date(), fecha = Utilities.formatDate(dt, 'America/Mexico_City', 'yyyy-MM-dd'), hora = Utilities.formatDate(dt, 'America/Mexico_City', 'HH:mm:ss');
+  if (tipo === 'cierre') {
+    const min = Math.max(0, Math.min(20, Math.round(Number(p.min) * 10) / 10 || 0));
+    hojas_().getSheetByName('Accesos').appendRow([fecha, hora, u.d.celular, u.d.nombre, min, ['inactividad', 'tope', 'manual'].indexOf(p.motivo) >= 0 ? p.motivo : '']);
+    u.d.minutos_total = Math.round((Number(u.d.minutos_total) + min) * 10) / 10;
+    guardar_(u.t.h, u.t.cab, u.fila, u.d);
+    return { ok: true };
+  }
+  if (tipo === 'evento') {
+    const ev = String(p.ev || ''), det = String(p.det || '').trim().slice(0, 20);
+    if (EVENTOS_OK.indexOf(ev) < 0 || !/^[A-Za-z0-9\/ ._-]{0,20}$/.test(det)) return { ok: false, error: 'evento' };
+    hojas_().getSheetByName('Eventos').appendRow([fecha, hora, hash_(u.d.celular).slice(0, 10), ev, det]);
+    return { ok: true };
+  }
+  if (tipo === 'sugerencia') {
+    const clase = p.clase === 'falla' ? 'falla' : 'mejora', texto = String(p.txt || '').trim().slice(0, 600);
+    if (!texto) return { ok: false, error: 'texto' };
+    hojas_().getSheetByName('Sugerencias').appendRow([fecha, hora, u.d.celular, seguro_(u.d.nombre), clase, seguro_(texto), seguro_(String(p.calc || '').slice(0, 200)), String(p.v || '').slice(0, 30), 'nuevo']);
+    return { ok: true };
+  }
+  return { ok: false, error: 'tipo' };
 }
 function limpieza() {          // diario: borra usuarios sin acceso en «retencion_meses» y códigos viejos
   const meses = Number(cfg_('retencion_meses')) || 12, limite = ahora() - meses * 30 * 864e5;
