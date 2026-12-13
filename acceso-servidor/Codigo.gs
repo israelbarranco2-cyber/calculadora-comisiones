@@ -24,8 +24,13 @@ function instalar() {            // Ejecutar una vez desde el editor
   ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('limpieza').timeBased().everyDays(1).atHour(3).create();
 }
+const HOJA_ID = '1JSPX9G2vJGBHNVOeQ2UgUq2rp-DGYdbF4yGxVZXg2FI';  // tu hoja; se usa solo si el proyecto no está ligado a ella (lo normal al crearlo desde script.google.com)
+function hoja_() {
+  try { const a = SpreadsheetApp.getActive(); if (a) return a; } catch (e) {}
+  return SpreadsheetApp.openById(HOJA_ID);
+}
 function hojas_() {
-  const ss = SpreadsheetApp.getActive();
+  const ss = hoja_();
   Object.keys(COLS).forEach(n => {
     let h = ss.getSheetByName(n);
     if (!h) {
