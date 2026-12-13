@@ -3,9 +3,11 @@
  * Se instala en Google Apps Script, dentro de una hoja de cálculo PRIVADA tuya.
  * La contraseña de administrador NO existe aquí: administras entrando a tu cuenta de Google y abriendo la hoja.
  * Interruptores (hoja «Config», solo tú los ves): acceso_activo, cobro_activo, prueba_dias, retencion_meses, whatsapp_admin, aviso_version.
+ * Hoja «Usuarios», columna «Estado»: tu panel de control manual. Cambia la celda a activo, suspendido, bloqueado o baja y el celular
+ * lo aplica solo (consulta la acción «estado» antes de entrar). No necesitas tocar código para bloquear a nadie.
  */
 const COLS = {
-  Usuarios: ['celular','nombre','alta','ultimo_acceso','accesos','minutos_total','aviso_version','aviso_fecha','token_hash','token_vence','pagado_hasta'],
+  Usuarios: ['celular','nombre','alta','ultimo_acceso','accesos','minutos_total','aviso_version','aviso_fecha','token_hash','token_vence','pagado_hasta','estado','pais','ciudad'],
   Accesos:  ['fecha','hora','celular','nombre','minutos','motivo'],
   Eventos:  ['fecha','hora','id','evento','detalle'],
   Codigos:  ['celular','codigo','creado','vence','intentos','usado','enviar_por_whatsapp'],
@@ -26,7 +28,14 @@ function hojas_() {
   const ss = SpreadsheetApp.getActive();
   Object.keys(COLS).forEach(n => {
     let h = ss.getSheetByName(n);
-    if (!h) { h = ss.insertSheet(n); h.appendRow(COLS[n]); h.setFrozenRows(1); }
+    if (!h) {
+      h = ss.insertSheet(n); h.appendRow(COLS[n]); h.setFrozenRows(1);
+      if (n === 'Usuarios') {                      // columna Estado: menú desplegable, para bloquear/suspender/dar de baja a mano
+        const col = COLS.Usuarios.indexOf('estado') + 1;
+        const regla = SpreadsheetApp.newDataValidation().requireValueInList(['activo', 'suspendido', 'bloqueado', 'baja'], true).setAllowInvalid(false).build();
+        h.getRange(2, col, 2000, 1).setDataValidation(regla);
+      }
+    }
   });
   const c = ss.getSheetByName('Config');
   if (c.getLastRow() < 2) CONFIG_INICIAL.forEach(r => c.appendRow(r));
@@ -88,6 +97,7 @@ function manejar_(p) {
       case 'evento':     return evento_(p);
       case 'actualizar': return actualizar_(p);
       case 'reportar':   return reportar_(p);
+      case 'estado':     return estado_(p);
       default:           return { ok: false, error: 'accion' };
     }
   } catch (err) { return { ok: false, error: 'servidor' }; }
@@ -112,8 +122,11 @@ function registro_(p) {
   if (nombre.split(' ').length < 2 || nombre.length < 6) return { ok: false, error: 'nombre' };
   if (p.aviso !== '1' || p.avisoV !== cfg_('aviso_version')) return { ok: false, error: 'aviso' };
   const r = generarCodigo_(cel); if (!r.ok) return r;
-  const u = usuario_(cel), d = u.d || { celular: cel, alta: ahora(), accesos: 0, minutos_total: 0 };
+  const u = usuario_(cel), d = u.d || { celular: cel, alta: ahora(), accesos: 0, minutos_total: 0, estado: 'activo' };
   Object.assign(d, { celular: cel, nombre: seguro_(nombre), aviso_version: p.avisoV, aviso_fecha: ahora() });
+  if (!d.estado) d.estado = 'activo';
+  if (p.pais) d.pais = seguro_(String(p.pais).slice(0, 40));
+  if (p.ciudad) d.ciudad = seguro_(String(p.ciudad).slice(0, 60));
   if (u.fila) guardar_(u.t.h, u.t.cab, u.fila, d); else u.t.h.appendRow(COLS.Usuarios.map(c => d[c] === undefined ? '' : d[c]));
   return r;
 }
@@ -141,6 +154,8 @@ function validar_(p) {
 }
 function sesion_(p) {
   const u = validar_(p); if (!u) return { ok: false, error: 'token' };
+  const est = u.d.estado || 'activo';
+  if (est !== 'activo') return { ok: false, error: 'estado', estado: est };
   const cobro = cfg_('cobro_activo') === 'SI', dias = Number(cfg_('prueba_dias')) || 0;
   const enPrueba = ahora() < Number(u.d.alta) + dias * 864e5, pagado = ahora() < Number(u.d.pagado_hasta || 0);
   u.d.ultimo_acceso = ahora(); u.d.accesos = Number(u.d.accesos) + 1;
@@ -184,6 +199,12 @@ function actualizar_(p) {     // cambio de nombre o de celular: pide aviso otra 
   guardar_(u.t.h, u.t.cab, u.fila, u.d);
   return cambia ? { ok: true, paso: 'codigo', cel: ncel } : { ok: true, paso: 'listo' };
 }
+function estado_(p) {    // consulta de solo lectura: ¿puede este celular seguir usando la calculadora?
+  const cel = cel10(p.cel); if (cel.length !== 10) return { ok: false, error: 'celular' };
+  if (!limite_(cel)) return { ok: false, error: 'limite' };
+  const u = usuario_(cel);
+  return { ok: true, estado: (u.fila ? (u.d.estado || 'activo') : 'activo') };
+}
 function limite_(cel) {       // freno anti-abuso: máximo 200 avisos por celular cada hora
   const c = CacheService.getScriptCache(), k = 'r' + cel, n = Number(c.get(k) || 0);
   if (n >= 200) return false;
@@ -209,8 +230,11 @@ function reportar_(p) {
         u = usuario_(cel);
       }
     }
-    const d = u.d || { celular: cel, alta: Number(p.desde) || ahora(), accesos: 0, minutos_total: 0 };
+    const d = u.d || { celular: cel, alta: Number(p.desde) || ahora(), accesos: 0, minutos_total: 0, estado: 'activo' };
     Object.assign(d, { celular: cel, nombre: seguro_(nombre), aviso_version: String(p.avisoV) });
+    if (!d.estado) d.estado = 'activo';
+    if (p.pais) d.pais = seguro_(String(p.pais).slice(0, 40));
+    if (p.ciudad) d.ciudad = seguro_(String(p.ciudad).slice(0, 60));
     if (tipo === 'alta') d.aviso_fecha = ahora();
     if (tipo === 'acceso') { d.ultimo_acceso = ahora(); d.accesos = Number(d.accesos) + 1; }
     if (u.fila) guardar_(u.t.h, u.t.cab, u.fila, d); else u.t.h.appendRow(COLS.Usuarios.map(c => d[c] === undefined ? '' : d[c]));
