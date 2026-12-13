@@ -3,6 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta name="referrer" content="no-referrer">
+<script>
+// Protección básica: no abre dentro de otra página ni desde un sitio copiado en otro dominio.
+(function(){
+  var ok=/^(israelbarranco2-cyber\.github\.io|localhost|127\.0\.0\.1|)$/.test(location.hostname);
+  var framed=false; try{ framed = window.top !== window.self; }catch(e){ framed=true; }
+  if(!ok || framed){
+    document.addEventListener('DOMContentLoaded',function(){ document.body.innerHTML='<p style="font:16px system-ui;padding:32px;text-align:center">Esta calculadora solo funciona en su dirección oficial. Ábrela desde el enlace que te compartió tu administrador.</p>'; });
+    throw new Error('origen no autorizado');
+  }
+})();
+</script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-512.png">
@@ -287,6 +300,12 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
   .bottom .tab svg{width:22px;height:22px}
   .bottom .tab[aria-selected="true"]{background:var(--accent-soft);color:var(--accent);box-shadow:none}
 }
+.appver{display:flex;justify-content:center;align-items:center;gap:8px;flex-wrap:wrap;padding:18px 16px 96px;color:var(--muted);font-size:12px}
+.appver button{font:inherit;font-weight:700;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:5px 12px;cursor:pointer}
+.updbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 84px);z-index:30;display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:center;background:var(--hero-bg);color:var(--hero-fg);padding:12px 16px;border-radius:14px;font-weight:700;box-shadow:0 8px 24px rgba(0,0,0,.3);max-width:calc(100% - 32px)}
+.updbar button{font:inherit;font-weight:800;border:0;border-radius:10px;padding:8px 14px;cursor:pointer;background:var(--surface);color:var(--ink)}
+.updbar button.ghost{background:transparent;color:inherit;opacity:.8}
+.rs{display:grid;gap:10px}.rsrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(110px,150px);gap:10px;align-items:center;padding-top:8px;border-top:1px solid var(--line)}.rsrow small{color:var(--muted)}.rptable{border-collapse:collapse;width:100%;font-size:13px}.rptable th,.rptable td{padding:7px 9px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}.rptable th:first-child,.rptable td:first-child{text-align:left}
 @media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
 </style>
 
@@ -309,6 +328,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
 <div class="toast" id="toast" hidden></div>
 
 <main class="wrap" id="main"></main>
+<div class="appver" id="appVer"></div>
 <nav class="bottom" role="tablist" aria-label="Secciones" id="bottomNav"></nav>
 <div class="wrap" id="gate" hidden></div>
 
@@ -643,7 +663,9 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
         {id:'lp-i30', name:'i30', kind:'diario', n:30, rate:18},
         {id:'lp-i40', name:'i40', kind:'diario', n:40, rate:18}
       ],
-      calc:{cliente:'', productId:'lp-s12', capital:5000, pendN:0, pendAmt:0, seguro:100},
+      calc:{cliente:'', sucursal:'', productId:'lp-s12', capital:5000, pendN:0, pendAmt:0, seguro:100},
+      sucursales:['Tula','Cuernavaca','Orizaba','Córdoba','Huamantla','Tlaxcala','Atlixco','Miacatlán','Atlacomulco','Ixtlahuaca'].map(n => ({id:'sc-'+n.toLowerCase().normalize('NFD').replace(/[^a-z]/g,''), name:n})),
+      tasasSuc:{},   // tasas propias por sucursal: tasasSuc[sucursalId][productoId] = % mensual; vacío = usa la tasa del producto
       saved:[]
     };
   }
@@ -655,6 +677,8 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     if (!Array.isArray(s.loan.products)) s.loan.products = b.products;
     s.loan.calc = Object.assign({}, b.calc, s.loan.calc || {});
     if (!Array.isArray(s.loan.saved)) s.loan.saved = [];
+    if (!Array.isArray(s.loan.sucursales)) s.loan.sucursales = b.sucursales;
+    if (!s.loan.tasasSuc || typeof s.loan.tasasSuc !== 'object') s.loan.tasasSuc = {};
     if (!s.loan.iAdded){
       s.loan.iAdded = true;
       b.products.filter(x => /^lp-i\d+$/.test(x.id) && !s.loan.products.some(y => y.id === x.id)).forEach(x => s.loan.products.push(x));
@@ -951,7 +975,9 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     const p = LP(c.productId) || L.products[0];
     if (!p) return null;
     const k = kindOf(p), n = Math.max(1, Math.floor(Number(p.n) || 1)), div = divisor(p);
-    const rate = Number(p.rate) || 0, per = rate / div, tot = per * n;
+    const suc = L.sucursales.find(x => x.id === c.sucursal) || null, ov = suc && L.tasasSuc[suc.id] ? L.tasasSuc[suc.id][p.id] : undefined;
+    const rateOv = ov !== undefined && ov !== null && ov !== '' && Number.isFinite(Number(ov));
+    const rate = rateOv ? Number(ov) : (Number(p.rate) || 0), per = rate / div, tot = per * n;
     const cap = Number(c.capital) || 0, ivaP = Number(s.iva) || 0;
     const interes = round2(cap * tot / 100), iva = round2(interes * ivaP / 100), deuda = round2(cap + interes + iva);
     const raw = deuda / n;
@@ -963,7 +989,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     const want = Math.max(0, Math.floor(Number(c.pendN) || 0)), pendN = Math.min(maxP, want);
     const pendAmt = Number(c.pendAmt) || 0, pend = round2(pendN * pendAmt), seg = Number(c.seguro) || 0;
     const entrega = round2(cap - pend - seg);
-    return {p, k, n, div, rate, per, tot, cap, ivaP, interes, iva, deuda, pago, sum, dif, want, pendN, maxP, pendAmt, pend, seg, entrega};
+    return {p, k, n, div, rate, rateOv, sucName: suc ? suc.name : '', per, tot, cap, ivaP, interes, iva, deuda, pago, sum, dif, want, pendN, maxP, pendAmt, pend, seg, entrega};
   }
   const loanProdOpts = sel => state.loan.products.map(p => `<option value="${p.id}" ${p.id===sel?'selected':''}>${esc(p.name)} · ${Number(p.n)||1} ${kindOf(p).many}</option>`).join('');
   const kindOpts = sel => Object.entries(KINDS).map(([k,v]) => `<option value="${k}" ${k===sel?'selected':''}>${v.label}</option>`).join('');
@@ -976,9 +1002,10 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     if (r.want > r.maxP) warns.push(`Solo se pueden descontar hasta ${r.maxP} periodos pendientes; se tomaron ${r.maxP}.`);
     if (r.entrega < 0) warns.push('Lo que se descuenta es mayor que el capital: no queda nada por entregar.');
     if (!r.cap) warns.push('Escribe el capital que solicita el cliente.');
+    const sTxt = r.rateOv ? ` · tasa de ${r.sucName}` : '';
     const perTxt = p.kind === 'mensual'
-      ? `Se cobra el ${pct4(r.rate)} cada mes`
-      : `${pct4(r.rate)} mensual ÷ ${r.div} ${p.kind === 'diario' ? 'días' : p.kind === 'semanal' ? 'semanas' : 'quincenas'} del mes`;
+      ? `Se cobra el ${pct4(r.rate)} cada mes${sTxt}`
+      : `${pct4(r.rate)} mensual${sTxt} ÷ ${r.div} ${p.kind === 'diario' ? 'días' : p.kind === 'semanal' ? 'semanas' : 'quincenas'} del mes`;
     const pagoNote = `${money.format(r.deuda)} ÷ ${n} ${n === 1 ? k.one : k.many}`;
     return `<div class="hero">
       <div class="lbl">Pago ${k.adj}</div>
@@ -1013,7 +1040,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     return `<section class="panel saved">
       <div class="shead">Cálculos guardados · toca uno para volver a abrirlo ${nStale ? `<button class="btn small" data-act="recalcall" style="margin-left:8px">Recalcular todos (${nStale})</button>` : ''}</div>
       ${S.map(x => { const r = stale(x); return `<div class="srow">
-        <button class="sbtn" data-loadcalc="${x.id}"><b>${esc(x.cliente || 'Sin nombre')}</b><small>${esc(x.productName)} · ${money.format(x.capital)} · ${esc(new Date(x.at).toLocaleString('es-MX',{dateStyle:'short',timeStyle:'short'}))}${x.pendN ? ` · ${x.pendN} pend. × ${money.format(x.pendAmt)} = ${money.format((x.pendN||0)*(x.pendAmt||0))}` : ''}${x.rec ? ' · recalculado' : ''}</small></button>
+        <button class="sbtn" data-loadcalc="${x.id}"><b>${esc(x.cliente || 'Sin nombre')}</b><small>${esc(x.productName)}${x.sucursalName ? ' · ' + esc(x.sucursalName) : ''} · ${money.format(x.capital)} · ${esc(new Date(x.at).toLocaleString('es-MX',{dateStyle:'short',timeStyle:'short'}))}${x.pendN ? ` · ${x.pendN} pend. × ${money.format(x.pendAmt)} = ${money.format((x.pendN||0)*(x.pendAmt||0))}` : ''}${x.rec ? ' · recalculado' : ''}</small></button>
         <span class="sv">${money.format(x.pago)}<small>entrega ${money.format(x.entrega)}</small>${r ? `<small style="color:var(--danger)">hoy: ${money.format(r.pago)} · entrega ${money.format(r.entrega)}</small><button class="btn small" data-recalc="${x.id}">Recalcular</button>` : ''}</span>
         <button class="icon-btn" data-delcalc="${x.id}" aria-label="Borrar cálculo" title="Borrar"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
       </div>`; }).join('')}
@@ -1032,6 +1059,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
           <section class="panel lform">
             <div class="lgrid">
               <label class="field wide"><span>Cliente</span><input class="txt" id="lcCli" data-lc="cliente" value="${esc(c.cliente)}" maxlength="60" placeholder="Nombre (opcional)" autocomplete="off"></label>
+              <label class="field"><span>Sucursal</span><select class="sel" id="lcSuc" data-lc="sucursal"><option value="">General (tasa del producto)</option>${L.sucursales.map(x => `<option value="${x.id}" ${x.id===c.sucursal?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>
               <label class="field"><span>Producto</span><select class="sel" id="lcProd" data-lc="productId">${loanProdOpts(c.productId)}</select></label>
               <label class="field"><span>Capital solicitado</span><div class="money"><input id="lcCap" data-lc="capital" data-money inputmode="decimal" autocomplete="off" placeholder="0.00" value="${fmt(c.capital)}"></div></label>
             </div>
@@ -1064,6 +1092,25 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
         <div class="lpadd"><button class="btn small ghost" data-act="addlp">+ Agregar producto</button></div>
       </div>
 
+      <div class="sec-head" style="margin-top:28px"><div><h2>Tasas por sucursal</h2><p>Cada sucursal puede tener su propio % mensual por producto. Si lo dejas vacío, se usa la tasa del producto.</p></div></div>
+      <div class="panel rs">
+        <label class="field"><span>Sucursal</span><select class="sel" id="rsSuc">${L.sucursales.map(x => `<option value="${x.id}" ${x.id===(rsSel||L.sucursales[0]?.id)?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>
+        ${(() => { const sid = rsSel && L.sucursales.some(x => x.id === rsSel) ? rsSel : (L.sucursales[0] ? L.sucursales[0].id : ''); return !sid ? '<p class="hint">Agrega una sucursal abajo.</p>' : L.products.map(p => { const v = L.tasasSuc[sid] && L.tasasSuc[sid][p.id]; return `<div class="rsrow"><span><b>${esc(p.name)}</b><small> tasa base ${pct4(p.rate)}</small></span><div class="pctin"><input class="num" data-lr="${sid}|${p.id}" inputmode="decimal" placeholder="${Number(p.rate) || 0}" value="${v === undefined || v === null ? '' : v}" aria-label="% mensual de ${esc(p.name)}"></div></div>`; }).join(''); })()}
+      </div>
+
+      <div class="sec-head" style="margin-top:28px"><div><h2>Sucursales</h2><p>Nombres de tus sucursales. Puedes cambiarlos, agregar y borrar.</p></div></div>
+      <div class="panel rs">
+        ${L.sucursales.map(x => `<div class="rsrow"><label class="field"><span class="mlbl">Sucursal</span><input class="txt" id="lsn-${x.id}" data-lsn="${x.id}" value="${esc(x.name)}" maxlength="30" aria-label="Nombre de la sucursal"></label>${confirmKey === 'sc:'+x.id ? `<span class="confirm"><button class="btn small danger solid" data-delsuc="${x.id}">Borrar</button><button class="btn small" data-act="noconfirm">No</button></span>` : `<button class="btn small danger" data-asksuc="${x.id}">Borrar</button>`}</div>`).join('')}
+        <div class="lpadd"><button class="btn small ghost" data-act="addsuc">+ Agregar sucursal</button></div>
+      </div>
+
+      <div class="sec-head" style="margin-top:28px"><div><h2>Informe mensual por sucursal</h2><p>Resume los cálculos guardados en este equipo durante el mes elegido.</p></div></div>
+      <div class="panel rs">
+        <label class="field"><span>Mes</span><input class="txt" type="month" id="rpMes" value="${rpMes}"></label>
+        <div id="rpOut">${informeHTML()}</div>
+        <div class="tools"><button class="btn" data-act="copyrep">Copiar informe</button><span class="bkmsg" id="lcMsg2"></span></div>
+      </div>
+
       <div class="sec-head" style="margin-top:28px"><div><h2>Ajustes del cálculo</h2><p>Cómo se convierte el % mensual al periodo del producto.</p></div></div>
       <div class="panel lset">
         <label class="field"><span>IVA</span><div class="pctin"><input class="num" data-ls="iva" inputmode="decimal" value="${Number(s.iva) || 0}"></div></label>
@@ -1076,6 +1123,35 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
         <label class="field"><span>Seguro % del capital</span><div class="pctin"><input class="num" data-ls="seguroPct" inputmode="decimal" value="${Number(s.seguroPct) || 0}"></div><small>Capital igual o mayor al límite</small></label>
       </div>
       <p class="hint">Mensuales: el % se cobra completo cada mes.</p>`;
+  }
+  let rsSel = '', rpMes = (() => { const n = new Date(); return n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0'); })();
+
+  // Informe mensual: se arma con los cálculos guardados en este equipo
+  function informeDatos(){
+    const L = state.loan, filas = new Map();
+    L.saved.filter(x => { const d = new Date(x.at); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') === rpMes; }).forEach(x => {
+      const r = calcLoan(x), key = x.sucursal || '', suc = L.sucursales.find(z => z.id === key);
+      const nombre = suc ? suc.name : (x.sucursalName || 'General');
+      const f = filas.get(key) || {nombre, n: 0, capital: 0, interes: 0, iva: 0, seguro: 0, pend: 0, entrega: 0, prods: {}};
+      f.n++; f.capital += Number(x.capital) || 0; f.interes += Number(x.interes ?? (r ? r.interes : 0)) || 0; f.iva += Number(x.iva ?? (r ? r.iva : 0)) || 0;
+      f.seguro += Number(x.seguro) || 0; f.pend += Number(x.pend) || 0; f.entrega += Number(x.entrega) || 0; f.prods[x.productName] = (f.prods[x.productName] || 0) + 1;
+      filas.set(key, f);
+    });
+    const lista = [...filas.values()].sort((a, b) => b.capital - a.capital);
+    const tot = lista.reduce((t, f) => { ['n','capital','interes','iva','seguro','pend','entrega'].forEach(k => t[k] += f[k]); return t; }, {n:0, capital:0, interes:0, iva:0, seguro:0, pend:0, entrega:0});
+    return {lista, tot};
+  }
+  function informeHTML(){
+    const {lista, tot} = informeDatos();
+    if (!lista.length) return '<p class="hint">No hay cálculos guardados en este mes. Usa «Guardar cálculo» para que aparezcan aquí.</p>';
+    const row = (f, b) => `<tr${b ? ' style="font-weight:800"' : ''}><td>${esc(f.nombre || 'Total')}</td><td>${f.n}</td><td>${money.format(f.capital)}</td><td>${money.format(f.interes)}</td><td>${money.format(f.iva)}</td><td>${money.format(f.seguro)}</td><td>${money.format(f.pend)}</td><td>${money.format(f.entrega)}</td></tr>`;
+    return `<div style="overflow-x:auto"><table class="rptable"><thead><tr><th>Sucursal</th><th>Cálculos</th><th>Capital</th><th>Interés</th><th>IVA</th><th>Seguro</th><th>Pendientes</th><th>Entrega</th></tr></thead><tbody>${lista.map(f => row(f)).join('')}${row({nombre: 'Total', ...tot}, true)}</tbody></table></div>
+      <p class="hint">${lista.map(f => `<b>${esc(f.nombre)}</b>: ${Object.entries(f.prods).map(([k, v]) => esc(k) + ' ×' + v).join(', ')}`).join(' · ')}</p>`;
+  }
+  function informeTexto(){
+    const {lista, tot} = informeDatos(), m = v => money.format(v);
+    if (!lista.length) return 'Informe de préstamos ' + rpMes + ': sin cálculos guardados.';
+    return 'Informe de préstamos ' + rpMes + '\n' + lista.map(f => `${f.nombre}: ${f.n} cálculos · capital ${m(f.capital)} · interés ${m(f.interes)} · IVA ${m(f.iva)} · seguro ${m(f.seguro)} · entrega ${m(f.entrega)}`).join('\n') + `\nTOTAL: ${tot.n} cálculos · capital ${m(tot.capital)} · entrega ${m(tot.entrega)}`;
   }
   function refreshLoan(){
     const o = $('#loanOut'); if (o) o.innerHTML = loanOutHTML(calcLoan());
@@ -1106,6 +1182,13 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
       if (f === 'capital'){ c.seguro = autoSeguro(c.capital); const si = $('#lcSeg'); if (si) si.value = c.seguro ? num.format(c.seguro) : ''; }
       refreshLoan(); save();
     }
+    else if (d.lr){
+      const [sid, pid] = d.lr.split('|'), v = el.value.trim(), T = state.loan.tasasSuc;
+      if (v === '' || !Number.isFinite(parseAmt(v))){ if (T[sid]) delete T[sid][pid]; }
+      else { T[sid] = T[sid] || {}; T[sid][pid] = round2(Math.max(0, parseAmt(v))); }
+      refreshLoan(); save();
+    }
+    else if (d.lsn){ const x = state.loan.sucursales.find(z => z.id === d.lsn); if (x){ x.name = el.value; const o = $('#lcSuc'); if (o){ const op = o.querySelector('option[value="'+x.id+'"]'); if (op) op.textContent = x.name || 'Sucursal'; } save(); } }
     else if (d.lp && el.tagName !== 'SELECT'){
       const [id, f] = d.lp.split('|'), p = LP(id); if (!p) return;
       if (f === 'name') p.name = el.value;
@@ -1125,6 +1208,9 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     else if (d.lprod){ const [gid,lid] = d.lprod.split(':'); G(gid).lines.find(x => x.id === lid).productId = el.value; refresh(); save(); }
     else if (d.ptype){ state.products.find(p => p.id === d.ptype).typeId = el.value; updateHeader(); save(); }
     else if (d.lmin){ renderTabla(); }
+    else if (d.lc === 'sucursal'){ state.loan.calc.sucursal = el.value; refreshLoan(); save(); }
+    else if (el.id === 'rsSuc'){ rsSel = el.value; renderPrestamos(); }
+    else if (el.id === 'rpMes'){ rpMes = el.value || rpMes; const rp = $('#rpOut'); if (rp) rp.innerHTML = informeHTML(); }
     else if (d.lc === 'productId'){
       const c = state.loan.calc, p = LP(el.value); c.productId = el.value;
       if (p){ c.seguro = autoSeguro(c.capital); const si = $('#lcSeg'); if (si) si.value = c.seguro ? num.format(c.seguro) : ''; }
@@ -1138,6 +1224,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     const el = e.target, d = el.dataset;
     if (isMoney(el)){ const v = parseAmt(el.value); el.value = v ? num.format(v) : ''; }
     if (d.lp && d.lp.endsWith('|name') && !el.value.trim()){ const p = LP(d.lp.split('|')[0]); if (p){ p.name = 'Producto'; el.value = p.name; refreshProdOpts(); refreshLoan(); save(); } }
+    if (d.lsn && !el.value.trim()){ const x = state.loan.sucursales.find(z => z.id === d.lsn); if (x){ x.name = 'Sucursal'; el.value = x.name; save(); } }
     if (d.gname && !el.value.trim()){ G(d.gname).name = 'Gestor sin nombre'; el.value = 'Gestor sin nombre'; refresh(); save(); }
     if (d.pname && !el.value.trim()){ const p = state.products.find(x => x.id === d.pname); p.name = 'Producto'; el.value = p.name; save(); }
     if (d.lname && !el.value.trim()){ const l = state.levels.find(x => x.id === d.lname); l.name = 'Categoría'; el.value = l.name; save(); }
@@ -1184,7 +1271,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     else if (d.act === 'savecalc'){
       const r = calcLoan(); if (!r) return;
       const c = state.loan.calc;
-      state.loan.saved.unshift({id: uid(), at: new Date().toISOString(), cliente: c.cliente.trim(), productId: r.p.id, productName: r.p.name, capital: r.cap, pendN: r.pendN, pendAmt: r.pendAmt, pend: r.pend, seguro: r.seg, deuda: r.deuda, pago: r.pago, entrega: r.entrega});
+      state.loan.saved.unshift({id: uid(), at: new Date().toISOString(), cliente: c.cliente.trim(), sucursal: c.sucursal || '', sucursalName: r.sucName, interes: r.interes, iva: r.iva, rate: r.rate, productId: r.p.id, productName: r.p.name, capital: r.cap, pendN: r.pendN, pendAmt: r.pendAmt, pend: r.pend, seguro: r.seg, deuda: r.deuda, pago: r.pago, entrega: r.entrega});
       state.loan.saved = state.loan.saved.slice(0, 200);
       save(); renderPrestamos(); const m = $('#lcMsg'); if (m) m.textContent = 'Guardado en la lista de abajo.';
     }
@@ -1196,7 +1283,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     else if (d.loadcalc){
       const x = state.loan.saved.find(s => s.id === d.loadcalc); if (!x) return;
       const c = state.loan.calc;
-      Object.assign(c, {cliente: x.cliente, capital: x.capital, pendN: x.pendN, pendAmt: x.pendAmt, seguro: x.seguro});
+      Object.assign(c, {cliente: x.cliente, sucursal: (state.loan.sucursales.some(z => z.id === x.sucursal) ? x.sucursal : ''), capital: x.capital, pendN: x.pendN, pendAmt: x.pendAmt, seguro: x.seguro});
       if (LP(x.productId)) c.productId = x.productId;
       save(); renderPrestamos(); window.scrollTo({top:0, behavior:'smooth'});
     }
@@ -1208,7 +1295,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
         const r = calcLoan(x); if (!r || !LP(x.productId)) return;
         const seguro = autoSeguro(r.cap), r2 = calcLoan(Object.assign({}, x, {seguro}));
         if (r2.pago === x.pago && r2.entrega === x.entrega && r2.deuda === x.deuda && seguro === x.seguro) return;
-        Object.assign(x, {productName: r2.p.name, pendN: r2.pendN, pend: r2.pend, seguro, deuda: r2.deuda, pago: r2.pago, entrega: r2.entrega, rec: new Date().toISOString()}); n++;
+        Object.assign(x, {productName: r2.p.name, interes: r2.interes, iva: r2.iva, rate: r2.rate, pendN: r2.pendN, pend: r2.pend, seguro, deuda: r2.deuda, pago: r2.pago, entrega: r2.entrega, rec: new Date().toISOString()}); n++;
       });
       save(); renderPrestamos(); const m = $('#lcMsg'); if (m) m.textContent = n ? `Recalculado${n > 1 ? 's ' + n : ''} con los porcentajes y ajustes de hoy.` : 'No hubo cambios que recalcular.';
     }
@@ -1216,6 +1303,17 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
       const p = {id: uid(), name: 'Nuevo', kind: 'semanal', n: 12, rate: 18};
       state.loan.products.push(p); save(); renderPrestamos();
       const n = document.getElementById('lpn-'+p.id); if (n){ n.focus(); n.select(); }
+    }
+    else if (d.act === 'addsuc'){ const x = {id: uid(), name: 'Nueva sucursal'}; state.loan.sucursales.push(x); save(); renderPrestamos(); const n = document.getElementById('lsn-'+x.id); if (n){ n.focus(); n.select(); } }
+    else if (d.asksuc){ confirmKey = 'sc:'+d.asksuc; renderPrestamos(); }
+    else if (d.delsuc){
+      const L = state.loan; L.sucursales = L.sucursales.filter(x => x.id !== d.delsuc); delete L.tasasSuc[d.delsuc]; confirmKey = null;
+      if (L.calc.sucursal === d.delsuc) L.calc.sucursal = ''; if (rsSel === d.delsuc) rsSel = '';
+      save(); renderPrestamos();
+    }
+    else if (d.act === 'copyrep'){
+      const m = $('#lcMsg2'); const t = informeTexto();
+      (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => { if (m) m.textContent = 'Informe copiado.'; }).catch(() => { if (m) m.textContent = 'No se pudo copiar.'; });
     }
     else if (d.asklp){ confirmKey = 'lp:'+d.asklp; renderPrestamos(); }
     else if (d.dellp){
@@ -1231,8 +1329,8 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
 
   // ---------- Catálogo compartido (lo define el administrador en el servidor) ----------
   let readonlyCat = false, pendingCat = null;
-  const CAT_SEL = '[data-rate],[data-lname],[data-lmin],[data-tname],[data-pname],[data-ptype],[data-lp],[data-ls],#newName,#newType';
-  const CAT_HIDE = '[data-askp],[data-asklp],[data-delp],[data-dellp],[data-act="addlp"],#addForm button';
+  const CAT_SEL = '[data-rate],[data-lname],[data-lmin],[data-tname],[data-pname],[data-ptype],[data-lp],[data-ls],[data-lr],[data-lsn],#newName,#newType';
+  const CAT_HIDE = '[data-askp],[data-asklp],[data-delp],[data-dellp],[data-act="addlp"],[data-act="addsuc"],[data-asksuc],[data-delsuc],#addForm button';
   function applyRO(){
     if (!readonlyCat) return;
     main.querySelectorAll(CAT_SEL).forEach(el => { el.disabled = true; });
@@ -1247,13 +1345,15 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
   renderPrestamos = (f => function(){ f(); applyRO(); })(renderPrestamos);
   function getCatalog(){
     if (!state) return null;
-    return {levels: state.levels, types: state.types, rates: state.rates, products: state.products, loanProducts: state.loan.products, loanSettings: state.loan.settings};
+    return {levels: state.levels, types: state.types, rates: state.rates, products: state.products, loanProducts: state.loan.products, loanSettings: state.loan.settings, loanSucursales: state.loan.sucursales, loanTasasSuc: state.loan.tasasSuc};
   }
   function mergeCat(cat){
     if (!state) state = baseConfig();
     ['levels','types','rates','products'].forEach(k => { if (cat[k]) state[k] = cat[k]; });
     migrate(state);
     if (Array.isArray(cat.loanProducts)) state.loan.products = cat.loanProducts;
+    if (Array.isArray(cat.loanSucursales)) state.loan.sucursales = cat.loanSucursales;
+    if (cat.loanTasasSuc && typeof cat.loanTasasSuc === 'object') state.loan.tasasSuc = cat.loanTasasSuc;
     if (cat.loanSettings) state.loan.settings = Object.assign({}, state.loan.settings, cat.loanSettings);
     const c = state.loan.calc, first = state.loan.products[0];
     if (first && !state.loan.products.some(p => p.id === c.productId)){ c.productId = first.id; c.seguro = autoSeguro(c.capital); }
@@ -1298,5 +1398,288 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
 </script>
 
 <script>if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');</script>
+<script>
+// Acceso por teléfono. Apagado mientras TEL_URL esté vacía. Se enciende o apaga desde tu hoja de Google (Config > acceso_activo).
+(function(){
+  const TEL_URL = '';                       // URL del servidor (termina en /exec). Vacía = modo autónomo: los datos se quedan solo en cada equipo.
+  const ADMIN_WA = '';                      // (opcional) tu WhatsApp de 10 dígitos para que el usuario pueda enviarte su reporte de uso
+  const AVISO = { responsable:'José Israel Barranco Navarro', domicilio:'', correo:'' };   // obligatorios: se completan antes de encender el acceso
+  const MODO = TEL_URL ? 'servidor' : 'local';
+  const SESION_MAX = 20*60*1000, INACTIVO = 3*60*1000, CONFIRMAR_CADA = 24*3600*1000;
+  if (!AVISO.responsable || !AVISO.domicilio || !AVISO.correo){ console.warn('Acceso apagado: falta completar los datos del aviso de privacidad.'); return; }
+
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const LS = { get(k){ try{ return JSON.parse(localStorage.getItem(k)); }catch(e){ return null; } }, set(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }, del(k){ try{ localStorage.removeItem(k); }catch(e){} } };
+  const cel10 = v => String(v||'').replace(/\D/g,'').slice(-10);
+  const css = document.createElement('style');
+  css.textContent = '#telGate{position:fixed;inset:0;z-index:100;background:var(--bg);color:var(--ink);overflow:auto;padding:max(16px,env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) max(32px,calc(env(safe-area-inset-bottom,0px) + 24px)) max(16px,env(safe-area-inset-left,0px))}#telGate .box{max-width:460px;margin:0 auto;display:grid;gap:12px}#telGate input,#telGate button{font:inherit}#telGate .inp{padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);width:100%}#telGate .b{padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-weight:700;cursor:pointer}#telGate .b.p{background:var(--hero-bg);color:var(--hero-fg);border-color:transparent}#telGate .b:disabled{opacity:.45;cursor:not-allowed}#telGate .aviso{max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--surface);font-size:14px}#telGate .err{color:#B3261E;font-weight:700}#telGate .ok{color:var(--muted)}#telGate .chk{display:flex;gap:10px;align-items:flex-start;text-align:left}';
+  document.head.appendChild(css);
+  const gate = document.createElement('div'); gate.id = 'telGate'; gate.hidden = true; document.body.appendChild(gate);
+
+  let cfg = {}, sess = LS.get('tel_s') || null, idleT, maxT, t0 = 0, vis = false, msg = '', busy = false, reg = {nombre:'',cel:'',av:false,c1:false,c2:false}, modo = 'registro';
+  const remoto = async p => { const r = await fetch(TEL_URL + '?' + new URLSearchParams(p)); if (!r.ok) throw new Error('red'); return r.json(); };
+  // Modo autónomo: todo se guarda en este equipo (localStorage). Los interruptores salen de version.json (tu GitHub), sin servidores de terceros.
+  const lu = () => LS.get('tel_u'), su = u => LS.set('tel_u', u);
+  const nuevoToken = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2,'0')).join('');
+  const local = async p => {
+    const now = Date.now(), u = lu(), C = LS.get('tel_cfg') || {}, cel = cel10(p.cel);
+    if (p.a === 'config'){
+      let j = C;
+      try { const r = await fetch('version.json?t=' + now, {cache:'no-store'}); if (r.ok){ j = await r.json(); LS.set('tel_cfg', j); } } catch(e){}
+      if (u && now - Number(u.ultimo_acceso || u.alta) > 365*864e5){ LS.del('tel_u'); LS.del('tel_s'); LS.del('tel_log'); LS.del('tel_ev'); }   // 12 meses sin uso: se borran
+      return {ok:true, acceso:j.acceso === true, cobro:j.cobro === true, avisoV:String(j.aviso_version || '1'), whatsapp:ADMIN_WA, precio:Number(j.precio) || 0, prueba:Number(j.prueba_dias) || 7};
+    }
+    if (p.a === 'registro' || p.a === 'actualizar'){
+      const nombre = String(p.nombre || '').trim().replace(/\s+/g,' ').slice(0,80), n = cel10(p.ncel || p.cel);
+      if (n.length !== 10) return {ok:false, error:'celular'};
+      if (nombre.split(' ').length < 2 || nombre.length < 6) return {ok:false, error:'nombre'};
+      if (p.aviso !== '1') return {ok:false, error:'aviso'};
+      if (p.a === 'registro'){
+        const t = nuevoToken(); su({cel:n, nombre, alta:(u && u.cel === n) ? u.alta : now, accesos:(u && u.cel === n) ? u.accesos : 0, minutos:(u && u.cel === n) ? u.minutos : 0, aviso_version:p.avisoV, aviso_fecha:now, token:t});
+        return {ok:true, token:t};
+      }
+      if (!u || u.token !== p.token) return {ok:false, error:'token'};
+      Object.assign(u, {nombre, cel:n, aviso_version:p.avisoV, aviso_fecha:now}); su(u); return {ok:true, paso:'listo'};
+    }
+    if (!u || !p.token || u.token !== p.token) return {ok:false, error:'token'};
+    if (p.a === 'sesion'){
+      u.ultimo_acceso = now; u.accesos = Number(u.accesos) + 1; su(u);
+      const pago = C.cobro === true && now > Number(u.alta) + (Number(C.prueba_dias) || 7)*864e5 && now > Number(u.pagado_hasta || 0);
+      return {ok:true, nombre:u.nombre, avisoOk:String(u.aviso_version) === String(C.aviso_version || '1'), pago, whatsapp:ADMIN_WA, precio:Number(C.precio) || 0};
+    }
+    if (p.a === 'cierre'){
+      const m = Math.max(0, Math.min(20, Number(p.min) || 0)), d = new Date(), log = LS.get('tel_log') || [];
+      log.push({f:d.toISOString(), m, x:p.motivo || ''}); LS.set('tel_log', log.slice(-200));
+      u.minutos = Math.round((Number(u.minutos) + m)*10)/10; su(u); return {ok:true};
+    }
+    if (p.a === 'evento'){
+      if (!['vista','producto','recalcular','prestamo_guardado','sugerencia'].includes(p.ev) || !/^[A-Za-z0-9\/ ._-]{0,20}$/.test(String(p.det || ''))) return {ok:false, error:'evento'};
+      const ev = LS.get('tel_ev') || {}, k = p.ev + (p.det ? ':' + p.det : ''); ev[k] = (ev[k] || 0) + 1; LS.set('tel_ev', ev); return {ok:true};
+    }
+    return {ok:false, error:'accion'};
+  };
+  const api = p => MODO === 'servidor' ? remoto(p) : local(p);
+  function reporteURL(){
+    const u = lu(); if (!ADMIN_WA || !u) return '';
+    const ev = Object.entries(LS.get('tel_ev') || {}).sort((a,b) => b[1]-a[1]).slice(0,6).map(([k,v]) => k + ' ×' + v).join(', ');
+    const t = 'Reporte de uso de la Calculadora\nNombre: ' + u.nombre + '\nCelular: ' + u.cel + '\nAlta: ' + new Date(u.alta).toLocaleDateString('es-MX') + '\nAccesos: ' + (u.accesos || 0) + '\nMinutos de uso: ' + (u.minutos || 0) + (ev ? '\nLo más usado: ' + ev : '');
+    return 'https://wa.me/52' + ADMIN_WA + '?text=' + encodeURIComponent(t);
+  }
+  const show = h => { gate.hidden = false; gate.innerHTML = '<div class="box">'+h+'</div>'; document.body.style.overflow='hidden'; };
+  const hide = () => { gate.hidden = true; document.body.style.overflow=''; };
+  const M = () => msg ? '<p class="err" role="status">'+esc(msg)+'</p>' : '';
+  const errTxt = {celular:'Escribe un celular de 10 dígitos.',nombre:'Escribe tu nombre completo (nombre y apellido).',aviso:'Debes revisar y aceptar el aviso de privacidad.',espera:'Espera un minuto antes de pedir otro código.',codigo:'Código incorrecto.',expirado:'El código venció. Pide uno nuevo.',bloqueado:'Demasiados intentos. Pide un código nuevo.',sin_codigo:'Pide un código primero.',token:'Tu acceso venció. Entra de nuevo.',servidor:'Error del servidor. Intenta más tarde.'};
+  const E = e => errTxt[e] || 'No se pudo completar.';
+
+  function avisoHTML(){
+    return '<h3>Aviso de privacidad</h3><p><b>Responsable:</b> '+esc(AVISO.responsable)+'. <b>Domicilio:</b> '+esc(AVISO.domicilio)+'.</p>'
+    +'<p><b>Datos que recabamos:</b> nombre completo, número de celular, y la fecha, hora y duración de cada uso de la calculadora.</p>'
+    +(MODO==='local'
+      ? '<p><b>Para qué los usamos:</b> identificarte, controlar el tiempo de cada sesión y mostrarte tus propias estadísticas de uso.</p><p><b>Dónde se guardan:</b> solo en este equipo (teléfono, tableta o computadora). No se envían a ningún servidor. Solo llegan al administrador si tú decides enviarle tu reporte de uso.</p><p><b>Con quién los compartimos:</b> con nadie. No vendemos tus datos. Solo los entregaríamos a una autoridad que lo exija por ley.</p><p><b>Cuánto tiempo los conservamos:</b> hasta 12 meses sin usar la calculadora; después se eliminan solos. También puedes borrarlos cuando quieras limpiando los datos de la app.</p>'
+      : '<p><b>Para qué los usamos:</b> identificarte, enviarte tu código de acceso por WhatsApp, controlar el uso de la calculadora, contactarte sobre tu cuenta y mejorar el servicio.</p><p><b>Con quién los compartimos:</b> con nadie. No vendemos tus datos. Solo los entregaríamos a una autoridad que lo exija por ley.</p><p><b>Cuánto tiempo los conservamos:</b> hasta 12 meses después de tu último acceso; después se eliminan. Si solo la usaste una vez, conservamos tus datos de registro durante ese mismo plazo.</p>')
+    +'<p><b>Tus derechos:</b> puedes acceder, rectificar, cancelar u oponerte al uso de tus datos (derechos ARCO) y revocar tu consentimiento escribiendo a '+esc(AVISO.correo)+'.</p>'
+    +'<p><b>Cambios:</b> si este aviso cambia, te lo mostraremos de nuevo para que lo aceptes.</p><p style="color:var(--muted)">Llegaste al final del aviso.</p>';
+  }
+  function pantRegistro(titulo){
+    const listo = reg.av && reg.c1 && reg.c2 && !busy;
+    show('<h2>'+esc(titulo)+'</h2><p class="ok">'+(MODO==='local'?'Necesitamos tu nombre y tu celular para darte acceso. Tus datos se quedan solo en este equipo.':'Necesitamos tu nombre y tu celular con WhatsApp para darte acceso.')+'</p>'
+      +'<label>Nombre completo<input class="inp" id="tgNom" autocomplete="name" maxlength="80" value="'+esc(reg.nombre)+'"></label>'
+      +'<label>Celular (10 dígitos)<input class="inp" id="tgCel" inputmode="tel" autocomplete="tel" maxlength="14" value="'+esc(reg.cel)+'"></label>'
+      +'<button class="b'+(reg.av?'':' p')+'" data-g="aviso">'+(reg.av?'Aviso revisado ✓ (volver a leerlo)':'1. Revisar aviso de privacidad')+'</button>'
+      +'<label class="chk"><input type="checkbox" id="tgC1" '+(reg.c1?'checked':'')+(reg.av?'':' disabled')+'><span>Estoy conforme con el aviso de privacidad.</span></label>'
+      +'<label class="chk"><input type="checkbox" id="tgC2" '+(reg.c2?'checked':'')+(reg.av?'':' disabled')+'><span>Autorizo que conserven mis datos como indica el aviso.</span></label>'
+      +(reg.av?'':'<p class="ok">Primero abre el aviso y léelo hasta el final; después podrás marcar las casillas.</p>')+M()
+      +'<button class="b p" data-g="enviarReg" '+(listo?'':'disabled')+'>'+(busy?'Enviando…':'Pedir mi código')+'</button>');
+  }
+  function pantAviso(){
+    show(avisoHTML().replace('<p style="color:var(--muted)">Llegaste al final del aviso.</p>','<p id="tgFin" style="color:var(--muted)">Llegaste al final del aviso.</p>').replace(/^/,'<div class="aviso" id="tgAv">').replace(/$/,'</div><button class="b p" data-g="avisoOk" disabled id="tgAvOk">Ya lo revisé</button><button class="b" data-g="avisoVolver">Volver</button>'));
+    const av = document.getElementById('tgAv'), ok = document.getElementById('tgAvOk');
+    const chk = () => { if (av.scrollTop + av.clientHeight >= av.scrollHeight - 4) ok.disabled = false; };
+    av.addEventListener('scroll', chk); chk();
+  }
+  function pantCodigo(){
+    const wa = cfg.whatsapp ? 'https://wa.me/52'+cfg.whatsapp+'?text='+encodeURIComponent('Hola, soy '+reg.nombre+'. Solicité mi código de acceso a la Calculadora.') : '';
+    show('<h2>Escribe tu código</h2><p class="ok">Te lo enviamos por WhatsApp al <b>'+esc(reg.cel)+'</b>. Vale 15 minutos.</p>'
+      +'<input class="inp" id="tgCod" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000">'+M()
+      +'<button class="b p" data-g="verif" '+(busy?'disabled':'')+'>'+(busy?'Revisando…':'Entrar')+'</button>'
+      +(wa?'<a class="b" style="text-align:center;text-decoration:none" target="_blank" rel="noopener" href="'+esc(wa)+'">¿No te llega? Escríbenos por WhatsApp</a>':'')
+      +'<button class="b" data-g="otro">Cambiar mis datos</button>');
+  }
+  function pantConfirma(){
+    show('<h2>Hola, '+esc(sess.nombre)+'</h2><p>¿Tu número registrado sigue siendo correcto?</p><p style="font-size:22px;font-weight:800">'+esc(sess.cel.slice(0,2))+'••••'+esc(sess.cel.slice(-4))+'</p>'
+      +'<button class="b p" data-g="siNum">Sí, es correcto</button><button class="b" data-g="noNum">No, quiero actualizarlo</button>');
+  }
+  function pantCierre(motivo){
+    const rep = reporteURL();
+    show('<h2>Sesión cerrada</h2><p>'+esc(motivo)+'</p><button class="b p" data-g="reabrir">Volver a entrar</button>'+(rep?'<a class="b" style="text-align:center;text-decoration:none" target="_blank" rel="noopener" href="'+esc(rep)+'">Enviar mi reporte de uso al administrador (opcional)</a>':''));
+  }
+  function pantPago(){
+    const wa = cfg.whatsapp ? 'https://wa.me/52'+cfg.whatsapp+'?text='+encodeURIComponent('Hola, soy '+sess.nombre+' ('+sess.cel+'). Quiero pagar mi acceso a la Calculadora.') : '';
+    show('<h2>Tu periodo de prueba terminó</h2><p>Para seguir usando la calculadora el costo es de <b>$'+esc(cfg.precio)+' al mes</b>.</p>'+(wa?'<a class="b p" style="text-align:center;text-decoration:none" target="_blank" rel="noopener" href="'+esc(wa)+'">Pedir informes por WhatsApp</a>':'')+'<button class="b" data-g="reabrir">Ya pagué, revisar</button>');
+  }
+
+  function parar(){ clearTimeout(idleT); clearTimeout(maxT); vis = false; }
+  function cerrar(motivo, cod){
+    if (!vis) return; const min = Math.min(20, (Date.now()-t0)/60000); parar();
+    if (sess) api({a:'cierre', cel:sess.cel, token:sess.token, min:min.toFixed(1), motivo:cod||'manual'}).catch(()=>{});
+    pantCierre(motivo);
+  }
+  function actividad(){ if(!vis) return; clearTimeout(idleT); idleT = setTimeout(()=>cerrar('Se cerró por 3 minutos sin usarla.','inactividad'), INACTIVO); }
+  function abrir(){
+    hide(); vis = true; t0 = Date.now(); actividad(); maxT = setTimeout(()=>cerrar('Se cumplieron los 20 minutos de uso.','tope'), SESION_MAX);
+  }
+  ['pointerdown','keydown','scroll','input'].forEach(ev => document.addEventListener(ev, actividad, {passive:true, capture:true}));
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState==='visible' && vis && Date.now()-t0 > SESION_MAX) cerrar('Se cumplieron los 20 minutos de uso.','tope'); });
+
+  // Estadísticas de uso (solo las ve el administrador en su hoja): qué pantalla y qué producto se usan. Nunca se envían montos ni nombres de clientes.
+  let lastEv = '';
+  function evento(ev, det){ if(!vis||!sess) return; const k = ev+'|'+det+'|'+Math.floor(Date.now()/3000); if(k===lastEv) return; lastEv=k; api({a:'evento', cel:sess.cel, token:sess.token, ev, det:String(det||'').slice(0,20)}).catch(()=>{}); }
+  document.addEventListener('click', e => {
+    const t = e.target.closest && e.target.closest('.tab[data-view],[data-recalc],[data-act="recalcall"],[data-act="savecalc"]'); if(!t) return;
+    if (t.dataset.view) evento('vista', t.dataset.view);
+    else if (t.dataset.act==='savecalc') evento('prestamo_guardado','');
+    else evento('recalcular','');
+  }, true);
+  document.addEventListener('change', e => { if (e.target.id==='lcProd'){ const o = e.target.selectedOptions && e.target.selectedOptions[0]; if(o) evento('producto', o.textContent.trim().replace(/[^A-Za-z0-9\/ ._-]/g,'').slice(0,20)); } }, true);
+
+  async function iniciar(){
+    msg=''; show('<p class="ok">Cargando…</p>');
+    try { cfg = await api({a:'config'}); } catch(e){ show('<h2>Sin conexión</h2><p>Necesitas internet para entrar.</p><button class="b p" data-g="reabrir">Reintentar</button>'); return; }
+    if (!cfg.acceso){ hide(); return; }                         // interruptor apagado en tu hoja: acceso libre
+    sess = LS.get('tel_s');
+    if (sess && sess.token){
+      let s; try { s = await api({a:'sesion', cel:sess.cel, token:sess.token}); } catch(e){ show('<h2>Sin conexión</h2><p>Necesitas internet para entrar.</p><button class="b p" data-g="reabrir">Reintentar</button>'); return; }
+      if (s.ok){
+        sess.nombre = s.nombre; LS.set('tel_s', sess); cfg.whatsapp = s.whatsapp || cfg.whatsapp; cfg.precio = s.precio;
+        if (!s.avisoOk){ reg = {nombre:s.nombre, cel:sess.cel, av:false, c1:false, c2:false}; modo='actualizar'; return pantRegistro('El aviso de privacidad cambió'); }
+        if (s.pago) return pantPago();
+        if (Date.now() - (LS.get('tel_conf')||0) > CONFIRMAR_CADA) return pantConfirma();
+        return abrir();
+      }
+      LS.del('tel_s');
+    }
+    modo='registro'; reg = {nombre:'',cel:'',av:false,c1:false,c2:false}; pantRegistro('Regístrate para usar la calculadora');
+  }
+
+  gate.addEventListener('input', e => {
+    if (e.target.id==='tgNom') reg.nombre = e.target.value;
+    if (e.target.id==='tgCel') reg.cel = e.target.value;
+  });
+  gate.addEventListener('change', e => {
+    if (e.target.id==='tgC1'){ reg.c1 = e.target.checked; pantRegistro(modo==='registro'?'Regístrate para usar la calculadora':'Actualiza tus datos'); }
+    if (e.target.id==='tgC2'){ reg.c2 = e.target.checked; pantRegistro(modo==='registro'?'Regístrate para usar la calculadora':'Actualiza tus datos'); }
+  });
+  gate.addEventListener('click', async e => {
+    const g = e.target.closest('[data-g]'); if (!g) return; const a = g.dataset.g;
+    const titulo = () => modo==='registro'?'Regístrate para usar la calculadora':'Actualiza tus datos';
+    if (a==='aviso') return pantAviso();
+    if (a==='avisoVolver') return pantRegistro(titulo());
+    if (a==='avisoOk'){ reg.av = true; return pantRegistro(titulo()); }
+    if (a==='reabrir') return iniciar();
+    if (a==='siNum'){ LS.set('tel_conf', Date.now()); return abrir(); }
+    if (a==='noNum'){ reg = {nombre:sess.nombre, cel:'', av:false, c1:false, c2:false}; modo='actualizar'; msg=''; return pantRegistro('Actualiza tus datos'); }
+    if (a==='otro'){ modo = sess ? 'actualizar' : 'registro'; reg.av=false; reg.c1=false; reg.c2=false; msg=''; return pantRegistro(titulo()); }
+    if (a==='enviarReg'){
+      if (busy) return; busy = true; msg=''; pantRegistro(titulo());
+      try {
+        const p = {a: modo==='registro'?'registro':'actualizar', nombre:reg.nombre, cel: modo==='registro'?reg.cel:sess.cel, ncel:reg.cel, aviso:'1', avisoV:cfg.avisoV};
+        if (modo==='actualizar') p.token = sess.token;
+        const r = await api(p); busy = false;
+        if (!r.ok){ msg = E(r.error); if (r.error==='token'){ LS.del('tel_s'); sess=null; modo='registro'; } return pantRegistro(titulo()); }
+        reg.cel = cel10(reg.cel);
+        if (r.token){ sess = {cel:reg.cel, nombre:reg.nombre, token:r.token}; LS.set('tel_s', sess); LS.set('tel_conf', Date.now()); return iniciar(); }
+        if (r.paso==='listo'){ sess.nombre = reg.nombre; sess.cel = reg.cel; LS.set('tel_s', sess); LS.set('tel_conf', Date.now()); return abrir(); }
+        sess = null; LS.del('tel_s'); pantCodigo();
+      } catch(err){ busy = false; msg = 'No hay conexión.'; pantRegistro(titulo()); }
+    }
+    if (a==='verif'){
+      const codigo = document.getElementById('tgCod').value.trim(); if (busy) return; busy = true; msg=''; pantCodigo();
+      try {
+        const r = await api({a:'verificar', cel:cel10(reg.cel), codigo}); busy = false;
+        if (!r.ok){ msg = E(r.error); return pantCodigo(); }
+        sess = {cel:cel10(reg.cel), nombre:reg.nombre, token:r.token}; LS.set('tel_s', sess); LS.set('tel_conf', Date.now());
+        return iniciar();
+      } catch(err){ busy = false; msg = 'No hay conexión.'; pantCodigo(); }
+    }
+  });
+  iniciar();
+})();
+</script>
+<script>
+// Buscador de actualizaciones: revisa version.json al abrir, cada 30 min, al volver a la app y al recuperar internet.
+(function(){
+  const N=9, BUILD='2026-12-13-1', EVERY=30*60*1000, MIN_GAP=60*1000;
+  let last=0, busy=false, pending=null;
+  const el=document.getElementById('appVer');
+  function paint(msg){
+    if(!el) return;
+    el.innerHTML='<span>Actualización '+N+' · Versión '+BUILD+(msg?' · '+msg:'')+'</span><button type="button" id="updCheck">Buscar actualización</button><button type="button" id="sugBtn">Enviar sugerencia</button>';
+    el.querySelector('#updCheck').onclick=()=>check(true);
+    el.querySelector('#sugBtn').onclick=suggest;
+  }
+  // Sugerencias de mejora: se escriben aquí y se mandan con el menú de compartir del teléfono (o se copian). No se envía nada a ningún servidor.
+  function suggest(){
+    el.innerHTML='<div style="display:grid;gap:8px;width:100%;max-width:420px"><label for="sugTxt" style="font-weight:700;color:var(--ink)">¿Qué mejorarías de la calculadora?</label><textarea id="sugTxt" rows="4" maxlength="800" style="font:inherit;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink)"></textarea><div style="display:flex;gap:8px;justify-content:center"><button type="button" id="sugSend">Enviar</button><button type="button" id="sugCancel">Cancelar</button></div><span id="sugMsg"></span></div>';
+    el.querySelector('#sugCancel').onclick=()=>paint('');
+    el.querySelector('#sugSend').onclick=async()=>{
+      const t=el.querySelector('#sugTxt').value.trim(); if(!t) return;
+      const txt='Sugerencia para la Calculadora (actualización '+N+', versión '+BUILD+'):\n'+t;
+      try{ if(navigator.share){ await navigator.share({text:txt}); return paint('gracias por tu sugerencia'); } }catch(e){ if(e&&e.name==='AbortError') return; }
+      try{ await navigator.clipboard.writeText(txt); paint('sugerencia copiada, pégala y mándala al administrador'); }
+      catch(e){ el.querySelector('#sugMsg').textContent='No se pudo copiar. Selecciona el texto y cópialo.'; }
+    };
+  }
+  // Actualización automática: se instala sola cuando nadie está usando la app (pantalla bloqueada, app en segundo plano
+  // o 60 s sin tocarla). Si es crítica (version.json: "critica": true), se instala en segundos.
+  let lastAct = Date.now(), watch = null;
+  ['pointerdown','keydown','scroll','input'].forEach(ev => document.addEventListener(ev, () => { lastAct = Date.now(); }, {passive:true, capture:true}));
+  const gateOpen = () => { const g = document.getElementById('telGate'); return !!g && !g.hidden; };
+  const editing = () => { const a = document.activeElement; return !!a && /INPUT|TEXTAREA|SELECT/.test(a.tagName); };
+  function banner(v, critica){
+    pending = v;
+    let b = document.getElementById('updBar');
+    if(!b){ b=document.createElement('div'); b.id='updBar'; b.className='updbar'; b.setAttribute('role','status'); document.body.appendChild(b); }
+    b.innerHTML='<span>'+(critica?'Actualización importante. Se instalará en unos segundos.':'Hay una versión nueva. Se instalará sola cuando termines.')+'</span><button type="button" id="updNow">Actualizar ahora</button>'+(critica?'':'<button type="button" class="ghost" id="updLater">Ocultar</button>');
+    b.querySelector('#updNow').onclick=()=>apply(false);
+    const l=b.querySelector('#updLater'); if(l) l.onclick=()=>b.remove();
+    clearInterval(watch);
+    watch=setInterval(()=>{
+      if(!pending) return clearInterval(watch);
+      if(critica ? Date.now()-lastAct>4000 || document.hidden : (document.hidden || gateOpen() || (Date.now()-lastAct>60000 && !editing()))) apply(true);
+    }, 5000);
+  }
+  document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='hidden' && pending) apply(true); });
+  async function apply(auto){
+    // No más de 2 instalaciones automáticas por hora: evita ciclos si el servidor tarda en publicar la versión nueva.
+    try{ const t=JSON.parse(localStorage.getItem('upd_try')||'{"t":0,"n":0}'); const n=(Date.now()-t.t<3600000)?t.n:0; if(auto && n>=2) return; localStorage.setItem('upd_try',JSON.stringify({t:Date.now(),n:n+1})); }catch(e){}
+    if(!navigator.onLine) return;
+    try{ const ok=await fetch(location.pathname+'?chk='+Date.now(),{cache:'no-store'}); if(!ok.ok) return; }catch(e){ return; }   // sin red o servidor caído: se queda la versión actual
+    const b=document.getElementById('updBar'); if(b) b.querySelector('span').textContent='Actualizando…';
+    await new Promise(r=>setTimeout(r,900));     // deja que termine de guardarse lo que estaba en pantalla
+    try{ if('caches' in window){ const ks=await caches.keys(); await Promise.all(ks.map(k=>caches.delete(k))); } }catch(e){}
+    try{ const rs=await navigator.serviceWorker.getRegistrations(); await Promise.all(rs.map(r=>r.unregister())); }catch(e){}
+    const u=new URL(location.href); u.searchParams.set('v',Date.now()); location.replace(u.toString());
+  }
+  async function check(manual){
+    if(busy) return; if(!manual && Date.now()-last<MIN_GAP) return;
+    if(!navigator.onLine){ if(manual) paint('sin internet'); return; }
+    busy=true; last=Date.now(); if(manual) paint('buscando…');
+    try{
+      try{ const r=await navigator.serviceWorker.getRegistration(); if(r) r.update(); }catch(e){}
+      const res=await fetch('version.json?t='+Date.now(),{cache:'no-store'});
+      if(!res.ok) throw new Error(res.status);
+      const j=await res.json();
+      if(j.build && (j.build!==BUILD || (j.n && j.n>N))){ paint('hay una nueva'); banner(j.build, !!j.critica || (j.min && j.min>N)); }
+      else paint(manual?'estás al día ✓':'');
+    }catch(e){ if(manual) paint('no se pudo buscar'); }
+    busy=false;
+  }
+  paint('');
+  setTimeout(()=>check(false),3000);
+  setInterval(()=>check(false),EVERY);
+  document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') check(false); });
+  window.addEventListener('online',()=>check(false));
+})();
+</script>
 </body>
 </html>
