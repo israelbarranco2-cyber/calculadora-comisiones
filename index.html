@@ -1404,8 +1404,9 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
   const TEL_URL = '';                       // URL del servidor (termina en /exec). Vacía = modo autónomo: los datos se quedan solo en cada equipo.
   const ADMIN_WA = '';                      // (opcional) tu WhatsApp de 10 dígitos para que el usuario pueda enviarte su reporte de uso
   const AVISO = { responsable:'José Israel Barranco Navarro', domicilio:'Lago Chapultepec 145, Los Manantiales', correo:'resaca2@yahoo.com.mx' };   // obligatorios: se completan antes de encender el acceso
-  const REPORTE_URL = 'https://script.google.com/macros/s/AKfycby0ilpLkgnQLJKp_a8rmeRou5sYpJLH8zMFUJ3_TFF6cwdbY-jsns4tBd7v4qAbiJYIIQ/exec';  // URL de la hoja privada del administrador (Apps Script): recibe registros, accesos y uso
+  const REPORTE_URL = 'https://script.google.com/macros/s/AKfycbx0WIQTHn7Z1Z2ep3rlf0rqnkqjhQD1FLA19Sn0MlHPVLh0rry1dBqeckUuq8S6ROgyXQ/exec';  // URL de la hoja privada del administrador (Apps Script): recibe registros, accesos y uso
   const REPORTA = !!REPORTE_URL && !TEL_URL;
+  const APP = 'basica';                      // el servidor la usa para el control de versiones
   const MODO = TEL_URL ? 'servidor' : 'local';
   const SESION_MAX = 20*60*1000, INACTIVO = 3*60*1000, CONFIRMAR_CADA = 24*3600*1000;
   if (!AVISO.responsable || !AVISO.domicilio || !AVISO.correo){ console.warn('Acceso apagado: falta completar los datos del aviso de privacidad.'); return; }
@@ -1446,6 +1447,8 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     }
     if (!u || !p.token || u.token !== p.token) return {ok:false, error:'token'};
     if (p.a === 'sesion'){
+      const est = await revisarEstado(u.cel);
+      if (est.estado && est.estado !== 'activo') return {ok:false, error:'estado', estado:est.estado};
       u.ultimo_acceso = now; u.accesos = Number(u.accesos) + 1; su(u);
       const pago = C.cobro === true && now > Number(u.alta) + (Number(C.prueba_dias) || 7)*864e5 && now > Number(u.pagado_hasta || 0);
       return {ok:true, nombre:u.nombre, avisoOk:String(u.aviso_version) === String(C.aviso_version || '1'), pago, whatsapp:ADMIN_WA, precio:Number(C.precio) || 0};
@@ -1461,6 +1464,25 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     }
     return {ok:false, error:'accion'};
   };
+  // Control de versiones: cada aviso al administrador lleva qué app y qué versión es
+  const verApp = () => { const v = window.CalcVersion || {}; return v.build ? {v:v.build, n:String(v.n || '')} : {}; };
+  // Permisos que pone el administrador en su panel: estado (activo, suspendido, bloqueado o baja)
+  async function revisarEstado(cel){
+    const C = LS.get('tel_cfg') || {};
+    if (!REPORTA || C.reporta !== true) return {estado:'activo', pro:true, sinControl:true};   // control apagado en version.json
+    const guardado = LS.get('tel_est');
+    try {
+      const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 6000);
+      const r = await fetch(REPORTE_URL + '?' + new URLSearchParams({a:'estado', cel}), {cache:'no-store', signal:ctl.signal});
+      clearTimeout(t);
+      const j = await r.json();
+      if (j && j.ok){ const e = {cel, estado:j.estado || 'activo', pro:!!j.pro, hasta:Number(j.hasta) || 0, solicitud:!!j.solicitud, t:Date.now()}; LS.set('tel_est', e); return e; }
+    } catch(e){}
+    // Sin internet: vale lo último que dijo el servidor, hasta 7 días
+    if (guardado && guardado.cel === cel && Date.now() - guardado.t < 7*864e5)
+      return {estado:guardado.estado, pro:!!guardado.pro && (!guardado.hasta || Date.now() < guardado.hasta), solicitud:!!guardado.solicitud};
+    return {estado:'activo', pro:false, sinRed:true};
+  }
   // Reporte privado al administrador (solo si REPORTE_URL existe y el usuario aceptó el aviso vigente, que lo explica)
   let enviando = false;
   async function vaciarCola(){
@@ -1469,7 +1491,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     try {
       let q = LS.get('tel_q') || [];
       while (q.length){
-        try { await fetch(REPORTE_URL + '?' + new URLSearchParams(Object.assign({a:'reportar'}, q[0])), {mode:'no-cors', cache:'no-store'}); }
+        try { await fetch(REPORTE_URL + '?' + new URLSearchParams(Object.assign({a:'reportar', app:APP}, verApp(), q[0])), {mode:'no-cors', cache:'no-store'}); }
         catch(e){ break; }
         q = (LS.get('tel_q') || []).slice(1); LS.set('tel_q', q);
       }
@@ -1556,6 +1578,15 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     show('<h2>Tu periodo de prueba terminó</h2><p>Para seguir usando la calculadora el costo es de <b>$'+esc(cfg.precio)+' al mes</b>.</p>'+(wa?'<a class="b p" style="text-align:center;text-decoration:none" target="_blank" rel="noopener" href="'+esc(wa)+'">Pedir informes por WhatsApp</a>':'')+'<button class="b" data-g="reabrir">Ya pagué, revisar</button>');
   }
 
+  function contactoAdmin(){
+    return ADMIN_WA ? '<a class="b" style="text-align:center;text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/52'+esc(ADMIN_WA)+'">Escribir al administrador por WhatsApp</a>'
+                    : '<p class="ok">Escribe al administrador: '+esc(AVISO.correo)+'</p>';
+  }
+  function pantEstado(est){
+    if (est === 'baja') return show('<h2>Tu cuenta fue dada de baja</h2><p>Ya no puedes usar la calculadora con este celular.</p>'+contactoAdmin()+'<button class="b" data-g="borrarDatos">Borrar mis datos de este equipo</button><button class="b" data-g="reabrir">Revisar otra vez</button>');
+    show('<h2>'+(est==='bloqueado'?'Tu acceso está bloqueado':'Tu acceso está suspendido')+'</h2><p>'+(est==='bloqueado'?'Comunícate con el administrador para saber qué pasó.':'Por ahora no puedes usar la calculadora. Comunícate con el administrador.')+'</p>'+contactoAdmin()+'<button class="b p" data-g="reabrir">Revisar otra vez</button>');
+  }
+
   function parar(){ clearTimeout(idleT); clearTimeout(maxT); vis = false; }
   function cerrar(motivo, cod){
     if (!vis) return; const min = Math.min(20, (Date.now()-t0)/60000); parar();
@@ -1594,6 +1625,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
         if (Date.now() - (LS.get('tel_conf')||0) > CONFIRMAR_CADA) return pantConfirma();
         return abrir();
       }
+      if (s.error === 'estado') return pantEstado(s.estado);
       LS.del('tel_s');
     }
     modo='registro'; reg = {nombre:'',cel:'',av:false,c1:false,c2:false}; pantRegistro('Regístrate para usar la calculadora');
@@ -1614,6 +1646,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     if (a==='avisoVolver') return pantRegistro(titulo());
     if (a==='avisoOk'){ reg.av = true; return pantRegistro(titulo()); }
     if (a==='reabrir') return iniciar();
+    if (a==='borrarDatos'){ ['tel_u','tel_s','tel_conf','tel_log','tel_ev','tel_q','tel_est','tel_sol'].forEach(k => LS.del(k)); sess = null; return show('<h2>Listo</h2><p>Tus datos se borraron de este equipo.</p>'); }
     if (a==='siNum'){ LS.set('tel_conf', Date.now()); return abrir(); }
     if (a==='noNum'){ reg = {nombre:sess.nombre, cel:'', av:false, c1:false, c2:false}; modo='actualizar'; msg=''; return pantRegistro('Actualiza tus datos'); }
     if (a==='otro'){ modo = sess ? 'actualizar' : 'registro'; reg.av=false; reg.c1=false; reg.c2=false; msg=''; return pantRegistro(titulo()); }
@@ -1646,16 +1679,17 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
 <script>
 // Buscador de actualizaciones: revisa version.json al abrir, cada 30 min, al volver a la app y al recuperar internet.
 (function(){
-  const N=12, BUILD='2026-12-13-4', EVERY=30*60*1000, MIN_GAP=60*1000;
+  const N=14, BUILD='2026-12-13-6', EVERY=30*60*1000, MIN_GAP=60*1000;
+  window.CalcVersion = {n:N, build:BUILD};   // el control de versiones lo envía al administrador
   let last=0, busy=false, pending=null;
   const el=document.getElementById('appVer');
   function paint(msg){
     if(!el) return;
-    el.innerHTML='<span>Actualización '+N+' · Versión '+BUILD+(msg?' · '+msg:'')+'</span><button type="button" id="updCheck">Buscar actualización</button><button type="button" id="sugBtn">Enviar sugerencia</button>';
+    el.innerHTML='<span>Actualización '+N+' · Versión '+BUILD+(msg?' · '+msg:'')+'</span><button type="button" id="updCheck">Buscar actualización</button><button type="button" id="sugBtn">Sugerencias o quejas</button>';
     el.querySelector('#updCheck').onclick=()=>check(true);
     el.querySelector('#sugBtn').onclick=suggest;
   }
-  // Sugerencias de mejora y reportes de falla en el cálculo: llegan al administrador. Si aún no hay registro privado, se comparten o se mandan por correo.
+  // Sugerencias de mejora, quejas y reportes de falla en el cálculo: llegan al administrador. Si aún no hay registro privado, se comparten o se mandan por correo.
   function ultimoCalculo(){
     try {
       const st = JSON.parse(localStorage.getItem('com_state2') || 'null'), c = st && st.loan && st.loan.calc; if(!c) return '';
@@ -1667,22 +1701,22 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     const css='font:inherit;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink)';
     el.innerHTML='<div style="display:grid;gap:8px;width:100%;max-width:420px;text-align:left">'
       +'<label for="sugCls" style="font-weight:700;color:var(--ink)">¿Qué quieres enviar?</label>'
-      +'<select id="sugCls" style="'+css+'"><option value="mejora">Sugerencia de mejora</option><option value="falla">Falla en un cálculo</option></select>'
+      +'<select id="sugCls" style="'+css+'"><option value="mejora">Sugerencia de mejora</option><option value="queja">Queja</option><option value="falla">Falla en un cálculo</option></select>'
       +'<label for="sugTxt" id="sugLbl" style="font-weight:700;color:var(--ink)">¿Qué mejorarías de la calculadora?</label>'
       +'<textarea id="sugTxt" rows="4" maxlength="600" style="'+css+'"></textarea>'
       +'<label id="sugCalcW" hidden style="display:flex;gap:8px;align-items:flex-start;color:var(--ink)"><input type="checkbox" id="sugCalc" style="margin-top:3px"><span>Incluir mi último cálculo de préstamo (producto, capital y pagos pendientes) para que lo revisen. No incluye el nombre de tu cliente.</span></label>'
       +'<div id="sugMsg" role="status" style="color:var(--muted);min-height:1.2em"></div>'
       +'<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button type="button" id="sugCancel">Cancelar</button><button type="button" id="sugMail">Por correo</button><button type="button" id="sugSend" style="font-weight:800">Enviar</button></div></div>';
     const cls=el.querySelector('#sugCls'), lbl=el.querySelector('#sugLbl'), msg=el.querySelector('#sugMsg');
-    cls.onchange=()=>{ const f=cls.value==='falla'; lbl.textContent=f?'¿Qué cálculo salió mal y qué esperabas?':'¿Qué mejorarías de la calculadora?'; el.querySelector('#sugCalcW').hidden=!f; };
+    cls.onchange=()=>{ const f=cls.value==='falla'; lbl.textContent=f?'¿Qué cálculo salió mal y qué esperabas?':cls.value==='queja'?'¿Qué pasó? Cuéntanos tu queja':'¿Qué mejorarías de la calculadora?'; el.querySelector('#sugCalcW').hidden=!f; };
     el.querySelector('#sugCancel').onclick=()=>paint('');
     const armar=()=>{
       const t=el.querySelector('#sugTxt').value.trim(); if(!t){ msg.textContent='Escribe tu mensaje.'; return null; }
       const clase=cls.value, calc=(clase==='falla'&&el.querySelector('#sugCalc').checked)?ultimoCalculo():'';
-      const txt=(clase==='falla'?'Falla en el cálculo':'Sugerencia')+' — Calculadora (actualización '+N+', versión '+BUILD+'):\n'+t+(calc?'\nÚltimo cálculo: '+calc:'');
+      const txt=({falla:'Falla en el cálculo',queja:'Queja'}[clase]||'Sugerencia')+' — Calculadora (actualización '+N+', versión '+BUILD+'):\n'+t+(calc?'\nÚltimo cálculo: '+calc:'');
       return {t,clase,calc,txt};
     };
-    el.querySelector('#sugMail').onclick=()=>{ const x=armar(); if(!x) return; const to=(window.CalcReporte&&window.CalcReporte.correo)||''; if(!to){ msg.textContent='Este equipo no tiene correo de contacto configurado.'; return; } location.href='mailto:'+to+'?subject='+encodeURIComponent(x.clase==='falla'?'Falla en el cálculo — Calculadora':'Sugerencia — Calculadora')+'&body='+encodeURIComponent(x.txt); };
+    el.querySelector('#sugMail').onclick=()=>{ const x=armar(); if(!x) return; const to=(window.CalcReporte&&window.CalcReporte.correo)||''; if(!to){ msg.textContent='Este equipo no tiene correo de contacto configurado.'; return; } location.href='mailto:'+to+'?subject='+encodeURIComponent(({falla:'Falla en el cálculo',queja:'Queja'}[x.clase]||'Sugerencia')+' — Calculadora')+'&body='+encodeURIComponent(x.txt); };
     el.querySelector('#sugSend').onclick=async()=>{
       const x=armar(); if(!x) return;
       try{ if(window.CalcReporte&&window.CalcReporte.puede()){ window.CalcReporte.enviar({tipo:'sugerencia',clase:x.clase,txt:x.t.slice(0,600),calc:x.calc.slice(0,200),v:N+' '+BUILD}); return paint('enviada al administrador, gracias'); } }catch(e){}
