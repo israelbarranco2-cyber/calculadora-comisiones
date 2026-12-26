@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="referrer" content="no-referrer">
 <script>
 // Protección básica: no abre dentro de otra página ni desde un sitio copiado en otro dominio.
@@ -294,7 +294,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
   .lprow .a-n{grid-area:n}.lprow .a-k{grid-area:k}.lprow .a-t{grid-area:t}.lprow .a-r{grid-area:r}.lprow .a-s{grid-area:s}.lprow .a-x{grid-area:x;justify-self:end}
   .lprow .mlbl{display:block}
   .lset{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
-  .bottom{display:grid;grid-template-columns:repeat(4,1fr);position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--surface);border-top:1px solid var(--line);
+  .bottom{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--surface);border-top:1px solid var(--line);
     padding-bottom:max(8px,env(safe-area-inset-bottom,0px));padding-top:6px;padding-left:max(8px,env(safe-area-inset-left,0px));padding-right:max(8px,env(safe-area-inset-right,0px))}
   .bottom .tab{flex-direction:column;gap:2px;font-size:12px;padding:6px 4px;justify-content:center}
   .bottom .tab svg{width:22px;height:22px}
@@ -320,6 +320,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
       <button class="tab" role="tab" data-view="tabla" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg>Tabla de %</button>
       <button class="tab" role="tab" data-view="productos" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8Z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>Productos</button>
       <button class="tab" role="tab" data-view="prestamos" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 10v4M18 10v4"/></svg>Préstamos</button>
+      <button class="tab" role="tab" data-view="micartera" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18v13H3zM8 7V4h8v3M3 12h18M12 11v3"/></svg>Mi cartera</button>
     </nav>
     <div class="sync" id="sync" data-s="ok"><i></i><span class="txtlbl" id="syncTxt" hidden>Cargando…</span></div>
     <button class="acct" id="acctBtn" hidden aria-label="Mi cuenta" title="Mi cuenta"></button>
@@ -664,7 +665,8 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
         {id:'lp-i40', name:'i40', kind:'diario', n:40, rate:18}
       ],
       calc:{cliente:'', sucursal:'', productId:'lp-s12', capital:5000, pendN:0, pendAmt:0, seguro:100},
-      sucursales:['Tula','Cuernavaca','Orizaba','Córdoba','Huamantla','Tlaxcala','Atlixco','Miacatlán','Atlacomulco','Ixtlahuaca'].map(n => ({id:'sc-'+n.toLowerCase().normalize('NFD').replace(/[^a-z]/g,''), name:n})),
+      sucursales:['Tula','Cuernavaca','Orizaba','Córdoba','Huamantla','Tlaxcala','Atlixco','Miacatlán','Atlacomulco','Ixtlahuaca','Sucursal 11'].map(n => ({id:'sc-'+n.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g,''), name:n})),
+      suc11:true,
       tasasSuc:{},   // tasas propias por sucursal: tasasSuc[sucursalId][productoId] = % mensual; vacío = usa la tasa del producto
       saved:[]
     };
@@ -678,6 +680,10 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     s.loan.calc = Object.assign({}, b.calc, s.loan.calc || {});
     if (!Array.isArray(s.loan.saved)) s.loan.saved = [];
     if (!Array.isArray(s.loan.sucursales)) s.loan.sucursales = b.sucursales;
+    if (!s.loan.suc11){   // una sola vez: agrega la sucursal 11 a los equipos que ya tenían las 10 originales
+      s.loan.suc11 = true;
+      if (s.loan.sucursales.length === 10 && !s.loan.sucursales.some(x => x.id === 'sc-sucursal11')) s.loan.sucursales.push({id:'sc-sucursal11', name:'Sucursal 11'});
+    }
     if (!s.loan.tasasSuc || typeof s.loan.tasasSuc !== 'object') s.loan.tasasSuc = {};
     if (!s.loan.iAdded){
       s.loan.iAdded = true;
@@ -687,7 +693,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
   }
 
   let state = null, loaded = false, view = 'gestores';
-  try { const v = localStorage.getItem('com_view2'); if (['gestores','tabla','productos','prestamos'].includes(v)) view = v; } catch(e){}
+  try { const v = localStorage.getItem('com_view2'); if (['gestores','tabla','productos','prestamos','micartera'].includes(v)) view = v; } catch(e){}
   let db = null, ref = null, mode = 'local', pendingRemote = false;
 
   $('#bottomNav').innerHTML = document.querySelector('.tabs').innerHTML;
@@ -765,6 +771,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     if (view === 'gestores') renderGestores();
     else if (view === 'tabla') renderTabla();
     else if (view === 'prestamos') renderPrestamos();
+    else if (view === 'micartera') { if (window.CalcCartera) window.CalcCartera.pinta(main); else setTimeout(render, 0); }
     else renderProductos();
   }
   function updateHeader(){
@@ -1074,7 +1081,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
               <label class="field"><span>Seguro</span><div class="money"><input id="lcSeg" data-lc="seguro" data-money inputmode="decimal" autocomplete="off" placeholder="0.00" value="${fmt(c.seguro)}"></div><small>Se calcula con el capital (reglas en Ajustes); puedes cambiarlo</small></label>
               <div class="field wide"><span>Total de pagos pendientes a descontar</span><strong id="lcPendTot">${money.format(calcLoan() ? calcLoan().pend : 0)}</strong><small>Periodos pendientes × importe de cada pago; se resta de lo que se entrega</small></div>
             </div>
-            <div class="tools"><button class="btn primary" data-act="savecalc">Guardar cálculo</button><button class="btn" data-act="newcalc">Nuevo cálculo</button><span class="bkmsg" id="lcMsg"></span></div>
+            <div class="tools"><button class="btn primary" data-act="amicartera">Pasar a mi cartera</button><button class="btn" data-act="savecalc">Guardar cálculo</button><button class="btn" data-act="newcalc">Nuevo cálculo</button><span class="bkmsg" id="lcMsg"></span></div>
           </section>
           ${savedHTML()}
         </div>
@@ -1102,7 +1109,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
         <div id="rsRows">${rsRowsHTML()}</div>
       </div>
 
-      <div class="sec-head" style="margin-top:28px"><div><h2>Sucursales</h2><p>Nombres de tus sucursales. Puedes cambiarlos, agregar y borrar.</p></div></div>
+      <div class="sec-head" style="margin-top:28px"><div><h2>Sucursales</h2><p>Tienes ${L.sucursales.length}. Toca un nombre para cambiarlo; también puedes agregar más o borrar.</p></div></div>
       <div class="panel rs">
         ${L.sucursales.map(x => `<div class="rsrow"><label class="field"><span class="mlbl">Sucursal</span><input class="txt" id="lsn-${x.id}" data-lsn="${x.id}" value="${esc(x.name)}" maxlength="30" aria-label="Nombre de la sucursal"></label>${confirmKey === 'sc:'+x.id ? `<span class="confirm"><button class="btn small danger solid" data-delsuc="${x.id}">Borrar</button><button class="btn small" data-act="noconfirm">No</button></span>` : `<button class="btn small danger" data-asksuc="${x.id}">Borrar</button>`}</div>`).join('')}
         <div class="lpadd"><button class="btn small ghost" data-act="addsuc">+ Agregar sucursal</button></div>
@@ -1292,6 +1299,11 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
       state.loan.saved = state.loan.saved.slice(0, 200);
       save(); renderPrestamos(); const m = $('#lcMsg'); if (m) m.textContent = 'Guardado en la lista de abajo.';
     }
+    else if (d.act === 'amicartera'){
+      const e = window.CalcCartera.desdeCalculo(state.loan.calc), m = $('#lcMsg');
+      if (e){ if (m) m.textContent = e; return; }
+      state.loan.calc.cliente = ''; save(); setView('micartera');
+    }
     else if (d.act === 'newcalc'){
       const c = state.loan.calc, p = LP(c.productId) || state.loan.products[0];
       Object.assign(c, {cliente:'', capital:0, pendN:0, pendAmt:0, seguro: autoSeguro(0)});
@@ -1409,7 +1421,8 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
       render();
     }, () => { clearTimeout(timer); if (!loaded) startLocal(); else setSync('error','Se perdió la conexión'); });
   }
-  window.CalcApp = { start, applyCatalog, getCatalog, setReadonly(v){ readonlyCat = !!v; } };
+  window.CalcApp = { productos: () => state ? state.loan.products.map(p => ({id:p.id, name:p.name})) : [],
+    calcular: c => { if (!state) return null; const x = Object.assign({}, state.loan.calc, c); if (c.seguro === undefined) x.seguro = autoSeguro(x.capital); const r = calcLoan(x); return r && Object.assign(r, {seg: Number(x.seguro) || 0}); }, start, applyCatalog, getCatalog, setReadonly(v){ readonlyCat = !!v; } };
   if (!window.CalcShellWaiting) start();
 })();
 </script>
@@ -1552,7 +1565,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     return '<h3>Aviso de privacidad</h3><p><b>Responsable:</b> '+esc(AVISO.responsable)+'. <b>Domicilio:</b> '+esc(AVISO.domicilio)+'.</p>'
     +'<p><b>Datos que recabamos:</b> nombre completo, número de celular, y la fecha, hora y duración de cada uso de la calculadora.</p>'
     +(MODO==='local'
-      ? '<p><b>Para qué los usamos:</b> identificarte, controlar el tiempo de cada sesión y mostrarte tus propias estadísticas de uso.</p>'+(REPORTA ? '<p><b>Dónde se guardan:</b> en este equipo y en un registro privado del administrador, al que solo él tiene acceso. Se envían tu nombre, celular, fecha, hora y duración de cada uso, y qué funciones de la calculadora usas. Nunca se envían montos ni datos de tus clientes.</p>' : '<p><b>Dónde se guardan:</b> solo en este equipo (teléfono, tableta o computadora). No se envían a ningún servidor. Solo llegan al administrador si tú decides enviarle tu reporte de uso.</p>')+'<p><b>Con quién los compartimos:</b> con nadie. No vendemos tus datos. Solo los entregaríamos a una autoridad que lo exija por ley.</p><p><b>Cuánto tiempo los conservamos:</b> '+(REPORTA ? 'hasta 12 meses después de tu último acceso; después se eliminan. Puedes pedir que borren tus datos del registro del administrador escribiendo al correo de abajo.</p>' : 'hasta 12 meses sin usar la calculadora; después se eliminan solos. También puedes borrarlos cuando quieras limpiando los datos de la app.</p>')+''
+      ? '<p><b>Para qué los usamos:</b> identificarte, controlar el tiempo de cada sesión y mostrarte tus propias estadísticas de uso.</p>'+(REPORTA ? '<p><b>Dónde se guardan:</b> en este equipo y en un registro privado del administrador, al que solo él tiene acceso. Se envían tu nombre, celular, fecha, hora y duración de cada uso, y qué funciones de la calculadora usas. Los montos y clientes que registras en «Mi cartera» se guardan en este equipo. Solo si te conectas con la clave de tu gerente se envían tus clientes (nombre y celular), sus avales y referencias, préstamos, pagos, visitas, cierres del día, tus datos de registro y contacto de emergencia, tu asistencia, tus tiempos de uso, la ubicación de los domicilios de tus clientes y tu ubicación al registrar entrada, salida, accesos, cobros y visitas durante tu jornada: tu gerente los ve en su aplicación, y se guardan en una hoja privada del administrador, cuyo panel muestra totales.</p>' : '<p><b>Dónde se guardan:</b> solo en este equipo (teléfono, tableta o computadora). No se envían a ningún servidor. Solo llegan al administrador si tú decides enviarle tu reporte de uso.</p>')+'<p><b>Con quién los compartimos:</b> con nadie. No vendemos tus datos. Solo los entregaríamos a una autoridad que lo exija por ley.</p><p><b>Cuánto tiempo los conservamos:</b> '+(REPORTA ? 'hasta 12 meses después de tu último acceso; después se eliminan. Puedes pedir que borren tus datos del registro del administrador escribiendo al correo de abajo.</p>' : 'hasta 12 meses sin usar la calculadora; después se eliminan solos. También puedes borrarlos cuando quieras limpiando los datos de la app.</p>')+''
       : '<p><b>Para qué los usamos:</b> identificarte, enviarte tu código de acceso por WhatsApp, controlar el uso de la calculadora, contactarte sobre tu cuenta y mejorar el servicio.</p><p><b>Con quién los compartimos:</b> con nadie. No vendemos tus datos. Solo los entregaríamos a una autoridad que lo exija por ley.</p><p><b>Cuánto tiempo los conservamos:</b> hasta 12 meses después de tu último acceso; después se eliminan. Si solo la usaste una vez, conservamos tus datos de registro durante ese mismo plazo.</p>')
     +'<p><b>Tus derechos:</b> puedes acceder, rectificar, cancelar u oponerte al uso de tus datos (derechos ARCO) y revocar tu consentimiento escribiendo a '+esc(AVISO.correo)+'.</p>'
     +'<p><b>Cambios:</b> si este aviso cambia, te lo mostraremos de nuevo para que lo aceptes.</p><p style="color:var(--muted)">Llegaste al final del aviso.</p>';
@@ -1663,7 +1676,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     if (a==='avisoVolver') return pantRegistro(titulo());
     if (a==='avisoOk'){ reg.av = true; return pantRegistro(titulo()); }
     if (a==='reabrir') return iniciar();
-    if (a==='borrarDatos'){ ['tel_u','tel_s','tel_conf','tel_log','tel_ev','tel_q','tel_est','tel_sol'].forEach(k => LS.del(k)); sess = null; return show('<h2>Listo</h2><p>Tus datos se borraron de este equipo.</p>'); }
+    if (a==='borrarDatos'){ ['tel_u','tel_s','tel_conf','tel_log','tel_ev','tel_q','tel_est','tel_sol'].forEach(k => LS.del(k)); if (window.CalcCartera) window.CalcCartera.borra(); sess = null; return show('<h2>Listo</h2><p>Tus datos se borraron de este equipo.</p>'); }
     if (a==='siNum'){ LS.set('tel_conf', Date.now()); return abrir(); }
     if (a==='noNum'){ reg = {nombre:sess.nombre, cel:'', av:false, c1:false, c2:false}; modo='actualizar'; msg=''; return pantRegistro('Actualiza tus datos'); }
     if (a==='otro'){ modo = sess ? 'actualizar' : 'registro'; reg.av=false; reg.c1=false; reg.c2=false; msg=''; return pantRegistro(titulo()); }
@@ -1693,10 +1706,357 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
   iniciar();
 })();
 </script>
+<style>
+/* Mi cartera (gestor) */
+.gc{display:grid;gap:14px}.gc .gk{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.gc .gk>div{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:11px 12px;min-width:0}.gc .gk small,.gc .mut{color:var(--muted);font-size:12px}
+.gc .gk b{display:block;font:700 16px/1.3 var(--f-display);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.gc .panel{padding:14px 16px}.gc h3{margin:0 0 8px;font-size:16px}
+.gc .sp{display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--sunk);margin:4px 0 10px;gap:2px}.gc .sp i{display:block}
+.gc .sl{display:grid;gap:5px;font-size:14px}.gc .sl div{display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:8px;align-items:center}.gc .sl i{width:10px;height:10px;border-radius:3px}.gc .sl b{font-variant-numeric:tabular-nums}
+.gc .chs{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}.gc .chs button{white-space:nowrap;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:999px;padding:9px 13px;font:inherit;font-size:14px;font-weight:700;cursor:pointer}.gc .chs [aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.gc .li{display:grid;gap:10px}.gc .cl{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:13px 14px;display:grid;gap:10px}
+.gc .ct{display:flex;justify-content:space-between;gap:10px;align-items:start}.gc .ct b{font-size:16px;overflow-wrap:anywhere}.gc .ct .mut{display:block}
+.gc .pl{flex:none;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:800;background:var(--sunk);color:var(--muted)}.gc .pl.ok{background:var(--accent-soft);color:var(--accent)}.gc .pl.at{background:color-mix(in srgb,var(--danger) 14%,transparent);color:var(--danger)}.gc .pl.hy{background:color-mix(in srgb,var(--c3) 18%,transparent);color:var(--ink)}
+.gc .ac{display:flex;flex-wrap:wrap;gap:8px}.gc .btn{min-height:44px;justify-content:center}.gc a.btn{color:var(--ink)}.gc .fo{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px}
+.gc .fo label,.gc .ff{display:grid;gap:4px;font-size:13px;font-weight:700;color:var(--muted);min-width:0}.gc input,.gc select{font:inherit;font-size:16px;padding:10px 11px;border:1px solid var(--line);border-radius:10px;background:var(--sunk);color:var(--ink);width:100%;min-width:0;min-height:44px}
+.gc .er{color:var(--danger);font-weight:700;margin:0}.gc .er:empty{display:none}.gc .pg{display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding:8px 0;font-size:14px;align-items:center}.gc .pg.x{text-decoration:line-through;opacity:.6}
+.gc p{margin:0 0 10px}.gc p:last-child{margin-bottom:0}
+#gesPuerta{position:fixed;inset:0;z-index:99;background:var(--bg);overflow:auto;padding:24px 16px 110px;display:grid;place-items:center}#gesPuerta[hidden]{display:none}#gesPuerta>.panel{width:100%;max-width:440px;padding:22px}
+body.sin-com .tab[data-view="tabla"],body.sin-com .tab[data-view="gestores"]{display:none}
+.gc .np{display:grid;gap:6px;background:color-mix(in srgb,var(--danger) 9%,transparent);border-radius:10px;padding:10px 12px}.gc .np.si{background:var(--accent-soft)}.gc .np.ds{display:flex;justify-content:space-between;align-items:center}.gc form .btn{white-space:normal;text-align:center}.gc a.btn{text-decoration:none}.gc a.btn.primary{color:var(--accent-ink)}
+.gc .ck{display:flex;gap:8px;align-items:center;grid-auto-flow:column}.gc .ck input{width:20px;min-height:20px;flex:none}
+.rg{display:grid;gap:10px;margin-top:10px}.rg label{display:grid;gap:4px;font-size:13px;font-weight:700;color:var(--muted)}.rg input{font:inherit;font-size:16px;padding:10px 11px;border:1px solid var(--line);border-radius:10px;background:var(--sunk);color:var(--ink);width:100%;min-width:0;min-height:44px}.rg .ok{display:flex;gap:10px;align-items:flex-start;font-weight:600}.rg .ok input{width:22px;min-height:22px;flex:none;margin:0}.rg .btn{justify-content:center;min-height:46px;white-space:normal}.rg .er{color:var(--danger);font-weight:700;margin:0}.rg .er:empty{display:none}.rg p{margin:0}
+.sg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;margin:12px 0;background:var(--sunk);border:1px solid var(--line);border-radius:12px}.sg button{border:0;background:transparent;color:var(--muted);font:inherit;font-weight:700;padding:10px 6px;border-radius:9px;cursor:pointer}.sg [aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.1)}
+.mapa{position:relative;overflow:hidden;border-radius:12px;background:var(--sunk) linear-gradient(var(--line) 1px,transparent 1px) 0 0/28px 28px;background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);border:1px solid var(--line);width:100%}.mapa img{position:absolute;display:block}.mapa svg{position:absolute;inset:0;width:100%;height:100%}.mapa small{position:absolute;right:4px;bottom:2px;font-size:10px;background:rgba(255,255,255,.8);color:#333;padding:0 4px;border-radius:4px}
+</style>
+<script>
+// Mapa y ruta sin servicios de pago: mosaicos de OpenStreetMap (no reciben nombres ni datos de clientes) y orden de visitas calculado en el equipo
+window.Mapa = (function(){
+  const R = 6371, rad = x => x * Math.PI / 180, km = (a, b) => { const p = Math.sin(rad(b[0]-a[0])/2)**2 + Math.cos(rad(a[0]))*Math.cos(rad(b[0]))*Math.sin(rad(b[1]-a[1])/2)**2; return 2*R*Math.asin(Math.sqrt(p)); };
+  const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const mx = (g, z) => (g[1] + 180) / 360 * 256 * 2**z, my = (g, z) => (1 - Math.asinh(Math.tan(rad(g[0]))) / Math.PI) / 2 * 256 * 2**z;
+  // o: {pts:[{g:[lat,lng], n:etiqueta, c:color, t:título}], lineas:[{g:[[lat,lng]…], c}]}
+  function html(o){
+    const W = 360, H = o.alto || 300, P = o.pts.map(p => p.g).concat(...(o.lineas || []).map(l => l.g)); if (!P.length) return '';
+    let z = 16; for (; z > 3; z--){ const X = P.map(g => mx(g, z)), Y = P.map(g => my(g, z)); if (Math.max(...X) - Math.min(...X) <= W - 60 && Math.max(...Y) - Math.min(...Y) <= H - 60) break; }
+    const X = P.map(g => mx(g, z)), Y = P.map(g => my(g, z)), x0 = (Math.max(...X) + Math.min(...X)) / 2 - W / 2, y0 = (Math.max(...Y) + Math.min(...Y)) / 2 - H / 2, M = 2**z; let T = '';
+    for (let i = Math.floor(x0/256); i <= Math.floor((x0+W)/256); i++) for (let j = Math.floor(y0/256); j <= Math.floor((y0+H)/256); j++) if (j >= 0 && j < M) T += '<img alt="" loading="lazy" referrerpolicy="origin" onerror="this.remove()" src="https://tile.openstreetmap.org/'+z+'/'+((i%M)+M)%M+'/'+j+'.png" style="left:'+(i*256-x0)/W*100+'%;top:'+(j*256-y0)/H*100+'%;width:'+(256/W*100+.1)+'%">';
+    const xy = g => [(mx(g, z) - x0).toFixed(1), (my(g, z) - y0).toFixed(1)];
+    return '<div class="mapa" style="aspect-ratio:'+W+'/'+H+'">'+T+'<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+esc(o.titulo || 'Mapa')+'">'+(o.lineas || []).map(l => '<polyline points="'+l.g.map(g => xy(g).join(',')).join(' ')+'" fill="none" stroke="#fff" stroke-width="6" stroke-linejoin="round" opacity=".8"/><polyline points="'+l.g.map(g => xy(g).join(',')).join(' ')+'" fill="none" stroke="'+l.c+'" stroke-width="3" stroke-linejoin="round"/>').join('')
+      + o.pts.map(p => { const [x, y] = xy(p.g); return '<g transform="translate('+x+' '+y+')"><title>'+esc(p.t)+'</title><circle r="'+(p.n ? 11 : 7)+'" fill="'+p.c+'" stroke="#fff" stroke-width="2"/>'+(p.n ? '<text y="4" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">'+esc(p.n)+'</text>' : '')+'</g>'; }).join('')+'</svg><small>© OpenStreetMap</small></div>';
+  }
+  function ruta(P, ini){   // vecino más cercano y después quita cruces (2-opt)
+    if (P.length < 2) return P.slice(); const q = P.slice(), S = []; let a = ini || q[0].g; while (q.length){ let b = 0; q.forEach((p, i) => { if (km(a, p.g) < km(a, q[b].g)) b = i; }); a = q[b].g; S.push(q.splice(b, 1)[0]); }
+    let mej = true, v = 0; while (mej && v++ < 40){ mej = false; for (let i = 0; i < S.length - 1; i++) for (let j = i + 1; j < S.length; j++){ const A = i ? S[i-1].g : ini, B = S[j+1] && S[j+1].g, d0 = (A ? km(A, S[i].g) : 0) + (B ? km(S[j].g, B) : 0), d1 = (A ? km(A, S[j].g) : 0) + (B ? km(S[i].g, B) : 0); if (d1 < d0 - 1e-6){ S.splice(i, j - i + 1, ...S.slice(i, j + 1).reverse()); mej = true; } } } return S;
+  }
+  const largo = (S, ini) => S.reduce((t, p, i) => t + (i ? km(S[i-1].g, p.g) : ini ? km(ini, p.g) : 0), 0);
+  function enlaces(S, ini){ const L = []; for (let i = 0; i < S.length; i += 9){ const T = S.slice(i, i + 9), o = i ? S[i-1].g : ini; L.push('https://www.google.com/maps/dir/?api=1'+(o ? '&origin='+o.slice(0, 2).join(',') : '')+'&destination='+T[T.length-1].g.slice(0, 2).join(',')+(T.length > 1 ? '&waypoints='+encodeURIComponent(T.slice(0, -1).map(p => p.g.slice(0, 2).join(',')).join('|')) : '')+'&travelmode=driving'); } return L; }
+  const donde = () => new Promise(ok => { if (!navigator.geolocation) return ok(null); const t = setTimeout(() => ok(null), 9000); navigator.geolocation.getCurrentPosition(p => { clearTimeout(t); ok([+p.coords.latitude.toFixed(5), +p.coords.longitude.toFixed(5), Math.round(p.coords.accuracy)]); }, () => { clearTimeout(t); ok(null); }, {enableHighAccuracy:true, timeout:8500, maximumAge:60000}); });
+  return {html, ruta, largo, enlaces, donde, km};
+})();
+</script>
+<script>
+// Tiempo real de uso: solo cuenta con la app a la vista y tocándola. Tras 3 minutos sin uso cierra el acceso; cada acceso dura máximo 20 minutos.
+(function(){
+  const K = 'uso_ses', INAC = 3*60*1000, MAX = 20*60*1000; let S = []; try { S = JSON.parse(localStorage.getItem(K)) || []; } catch(e){}
+  let a = null, ult = 0, marca = 0; const guarda = () => { try { localStorage.setItem(K, JSON.stringify(S.slice(-200))); } catch(e){} };
+  S.forEach(s => { if (s.m === 'abierta'){ s.m = 'cerro'; s.e = 0; } });
+  function cierra(m, f){ if (!a) return; a.f = Math.max(a.i, f); a.m = m; a.e = 0; a = null; guarda(); }
+  let ub = false; const pide = () => { const b = a; if (!ub || !b || b.gp || !window.Mapa) return; b.gp = 1; window.Mapa.donde().then(g => { if (g){ b.g = g; b.e = 0; guarda(); } }); };   // ubicación del acceso: solo en jornada
+  function toque(){ const t = Date.now(); if (a && t - ult > INAC) cierra('sin_uso', ult); if (a && t - a.i > MAX) cierra('limite', ult); if (!a){ a = {id:[...crypto.getRandomValues(new Uint8Array(10))].map(b => (b % 36).toString(36)).join(''), i:t, f:t, s:0, m:'abierta', e:0}; S.push(a); marca = t; guarda(); pide(); } ult = t; }
+  function late(){ const t = Date.now(); if (!a) return; if (document.hidden){ marca = t; return; } if (t - ult > INAC) return cierra('sin_uso', ult); a.s += Math.min(20, (t - marca) / 1000); a.f = t; marca = t; a.e = 0; if (t - a.i > MAX) return cierra('limite', t); guarda(); }
+  ['pointerdown','keydown','scroll'].forEach(e => document.addEventListener(e, toque, {passive:true, capture:true}));
+  document.addEventListener('visibilitychange', () => { if (document.hidden){ late(); if (a) { marca = Date.now(); guarda(); } } else marca = Date.now(); }); window.addEventListener('pagehide', () => { late(); cierra('cerro', Date.now()); });
+  setInterval(late, 15000); toque();
+  window.Uso = { get ubica(){ return ub; }, set ubica(v){ ub = !!v; pide(); },
+    lote: () => { late(); return S.filter(s => !s.e).slice(0, 50).map(s => ({id:s.id, i:s.i, f:s.f, s:Math.round(s.s), m:s.m, g:s.g})); }, listo: (ids, foto) => { S.forEach(s => { const x = foto.find(y => y.id === s.id); if (ids.includes(s.id) && x && x.f === s.f && !!x.g === !!s.g) s.e = 1; }); S = S.filter(s => !s.e || s === a || Date.now() - s.i < 7*864e5); guarda(); }, hoy: () => { const d = new Date().toDateString(); return Math.round(S.filter(s => new Date(s.i).toDateString() === d).reduce((t, s) => t + s.s, 0)); }, borra: () => { S = []; a = null; guarda(); } };
+})();
+</script>
+<script>
+// Registro de personal con doble confirmación: 1) el jefe autoriza, 2) la persona escribe el código que le llega a su WhatsApp
+window.Registro = function(o){   // o: {key, pre, pide, codigo, jefe, activa(r, cel), pinta()}
+  const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])), G = k => { try { return JSON.parse(localStorage.getItem(k)); } catch(e){ return null; } }, P = (k, v) => { try { v ? localStorage.setItem(k, JSON.stringify(v)) : localStorage.removeItem(k); } catch(e){} };
+  const ERR = {codigo:'Ese código de invitación no existe. Pídelo a tu '+o.jefe+'.', celular:'Ese celular ya está registrado. Pide una clave a tu '+o.jefe+'.', registro:'Revisa: nombre y apellido, celulares de 10 dígitos y un contacto de emergencia distinto al tuyo.', limite:'Demasiados intentos. Espera una hora.', codigo_mal:'Ese código no es correcto.', codigo_vencio:'El código venció. Pide a tu '+o.jefe+' que te autorice otra vez.', solicitud:'Tu solicitud ya no existe. Regístrate de nuevo.'};
+  let R = G(o.key), msg = '', bor = {}, ocupa = false; const pon = x => { R = x; P(o.key, x); };
+  async function revisa(codigo){
+    if (!R || ocupa) return; ocupa = true;
+    try { const r = await o.pide({a:o.pre+'solicitud', sol:R.sol, codigo}); if (r.ok && r.token){ const c = R.cel; pon(null); msg = ''; ocupa = false; return o.activa(r, c); } if (r.ok){ if (R.estado !== r.estado || codigo !== undefined){ R.estado = r.estado; pon(R); } msg = ''; } else { msg = ERR[r.error] || 'El servidor tuvo un error. Intenta de nuevo.'; if (r.error === 'codigo_vencio'){ R.estado = 'pendiente'; pon(R); } if (r.error === 'solicitud') pon(null); } } catch(e){ msg = 'No hay conexión. Intenta de nuevo.'; }
+    ocupa = false; o.pinta();
+  }
+  async function envia(f){
+    const v = n => f.elements[n].value.trim(); bor = {}; ['codigo','nombre','cel','cel2','correo','emer_n','emer_t','emer_p'].forEach(k => bor[k] = v(k)); if (ocupa) return; ocupa = true;
+    try { const r = await o.pide(Object.assign({a:o.pre+'registro', acepta:f.elements.ok.checked}, bor)); if (r.ok){ pon({sol:r.sol, estado:r.estado, cel:bor.cel.replace(/\D/g,'').slice(-10), nombre:bor.nombre}); bor = {}; msg = ''; } else msg = ERR[r.error] || 'El servidor tuvo un error. Intenta de nuevo.'; } catch(e){ msg = 'No hay conexión. Intenta de nuevo.'; }
+    ocupa = false; o.pinta();
+  }
+  document.addEventListener('submit', e => { const k = e.target.dataset.reg; if (k !== o.key + 'f' && k !== o.key + 'c') return; e.preventDefault(); e.stopImmediatePropagation(); if (k.endsWith('f')) envia(e.target); else revisa(e.target.elements.codigo.value); }, true);
+  document.addEventListener('click', e => { const b = e.target.closest('[data-rg]'); if (!b || !b.dataset.rg.startsWith(o.key)) return; if (b.dataset.rg.endsWith('r')) revisa(); else { pon(null); msg = ''; o.pinta(); } });
+  setInterval(() => { if (R && (R.estado === 'pendiente' || R.estado === 'autorizado') && !document.hidden && navigator.onLine && !document.activeElement?.matches('input')) revisa(); }, 30000);
+  const inp = (n, t, x) => '<label>'+t+'<input name="'+n+'" value="'+esc(bor[n] || '')+'" '+(x || '')+'></label>';
+  return { activo: () => !!R, revisa, html(u){
+    if (!bor.nombre && u) bor = Object.assign({nombre:u.nombre || '', cel:u.cel || ''}, bor);
+    const er = '<p class="er" role="alert">'+esc(msg)+'</p>', otra = '<button type="button" class="btn" data-rg="'+o.key+'x">Empezar de nuevo</button>';
+    if (!R) return '<form class="rg" data-reg="'+o.key+'f">'+inp('codigo', o.codigo, 'maxlength="12" autocomplete="off" autocapitalize="characters" required')+inp('nombre', 'Nombre completo', 'maxlength="60" autocomplete="name" required')+inp('cel', 'Mi celular (WhatsApp)', 'inputmode="tel" maxlength="14" autocomplete="tel" required')+inp('cel2', 'Otro teléfono (opcional)', 'inputmode="tel" maxlength="14"')+inp('correo', 'Correo (opcional)', 'type="email" maxlength="80" autocomplete="email"')+'<b>Contacto de emergencia</b>'+inp('emer_n', 'Nombre', 'maxlength="60" required autocomplete="off"')+inp('emer_t', 'Teléfono', 'inputmode="tel" maxlength="14" required autocomplete="off"')+inp('emer_p', 'Parentesco', 'maxlength="30" autocomplete="off"')
+      +'<label class="ok"><input type="checkbox" name="ok" required><span>Acepto que mi '+(o.jefe === 'gerente' ? 'gerente y el administrador usen' : 'administrador use')+' estos datos, mi asistencia y mis tiempos de uso para el control del trabajo.</span></label>'+er+'<button class="btn primary">Enviar registro</button></form>';
+    if (R.estado === 'autorizado') return '<form class="rg" data-reg="'+o.key+'c"><p><b>Tu '+o.jefe+' ya te autorizó.</b> Escribe el código de 6 números que te mandó por WhatsApp.</p><label>Código<input name="codigo" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required style="font-size:24px;letter-spacing:.2em;text-align:center"></label>'+er+'<button class="btn primary">Confirmar mi celular</button></form>';
+    if (R.estado === 'rechazado') return '<div class="rg"><p><b>Tu registro no fue autorizado.</b> Habla con tu '+o.jefe+'.</p>'+otra+'</div>';
+    return '<div class="rg"><p><b>Registro enviado, '+esc((R.nombre || '').split(' ')[0])+'.</b> Falta que tu '+o.jefe+' lo autorice. Después te llegará un código por WhatsApp.</p>'+er+'<button type="button" class="btn primary" data-rg="'+o.key+'r">Revisar</button>'+otra+'</div>';
+  } };
+};
+</script>
+<script>
+// Mi cartera: clientes, cobros y cierre del gestor. Se guarda en este equipo y, si el gestor se conecta, se envía a su gerente.
+(function(){
+  const SERVIDOR_GERENTE = '';             // dirección /exec del servidor; vacío = solo se guarda en el equipo
+  const URL_G = SERVIDOR_GERENTE || window.GES_DEMO_URL || '';
+  const KEY = 'gestor_cart', PD = {diario:1, semanal:7, quincenal:15, mensual:30}, COL = {cap:'var(--c2)', int:'var(--accent)', iva:'var(--muted)', mora:'var(--c3)'};
+  const money = new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'}), mon = v => money.format(v || 0), mon0 = v => '$' + Math.round(v || 0).toLocaleString('es-MX');
+  const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const r2 = v => Math.round((Number(v) || 0) * 100 + 1e-7) / 100, amt = v => { const n = parseFloat(String(v).replace(/[^0-9.]/g,'')); return isFinite(n) ? r2(n) : 0; };
+  const ymd = d => d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'), hoy = () => ymd(new Date());
+  const dif = (a, b) => Math.round((new Date(a+'T12:00') - new Date(b+'T12:00')) / 864e5), fTxt = f => new Date(f+'T12:00').toLocaleDateString('es-MX',{day:'numeric',month:'short'});
+  const uid = () => { const a = crypto.getRandomValues(new Uint8Array(10)); return [...a].map(b => (b % 36).toString(36)).join(''); };
+  let D = {p:[], c:{}, con:null}; try { const x = JSON.parse(localStorage.getItem(KEY)); if (x && Array.isArray(x.p)) D = Object.assign(D, x); } catch(e){}
+  let el = null, filtro = 'hoy', q = '', abierto = '', forma = false, otro = '', nopa = '', desh = null, buscaG = '', vistaM = false, rDia = '', yoG = null, msg = '', aviso = '', enviando = false, reloj = null, confQ = '';
+  // Segunda copia en el equipo: si el navegador borra la primera, se recupera sola
+  const idb = f => new Promise(ok => { try { const r = indexedDB.open('gestor_copia', 1); r.onupgradeneeded = () => r.result.createObjectStore('k'); r.onerror = () => ok(null); r.onsuccess = () => { try { const t = r.result.transaction('k', 'readwrite'), q = f(t.objectStore('k')); t.oncomplete = () => { ok(q && q.result); r.result.close(); }; t.onerror = () => ok(null); } catch(e){ ok(null); } }; } catch(e){ ok(null); } });
+  let tCop = null; const copia = () => { clearTimeout(tCop); tCop = setTimeout(() => idb(s => s.put(JSON.stringify(D), 'd')), 400); };
+  function guarda(){ copia(); try { localStorage.setItem(KEY, JSON.stringify(D)); return true; } catch(e){ aviso = 'No se pudo guardar: el equipo no tiene espacio.'; return false; } }
+  const conGps = () => !(D.con && D.con.perm && D.con.perm.gps === false), hhmm = () => { const d = new Date(); return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); };
+  const ubica = (x, p) => { if (!URL_G || !conGps()) return; window.Mapa.donde().then(g => { if (g){ x.g = g; toca(p); } }); };
+  const toca = p => { p.s = 0; guarda(); programa(); };
+  // ---- Visitas: qué pasó en cada visita y a quién toca hoy ----
+  const MOT = {no_estaba:'No estaba', sin_dinero:'No tenía dinero', promesa:'Prometió pagar otro día', se_nego:'No quiso pagar', otro:'Otro motivo'};
+  const MSJ = {
+  d1: 'Hola, {nombre}. Le saluda {gestor}. Hoy pasé por su pago de {monto} y quedó pendiente: es su primer día de atraso. Le invito a ponerse al corriente para que no se junten atrasos. Su puntualidad cuenta: ayuda a agilizar su próxima renovación. ¿A qué hora puedo pasar?',
+  d2: 'Buen día, {nombre}. Le escribe {gestor}. Su pago lleva {dias} de atraso y tiene {monto} pendientes. Si se pone al corriente hoy, cuida su historial y su renovación. ¿A qué hora le queda bien que pase?',
+  d3: 'Hola, {nombre}. Soy {gestor}. Su cuenta lleva {dias} de atraso, con {monto} pendientes. Quiero ayudarle a resolverlo antes de que crezca. ¿Puede pagar hoy o acordamos una fecha?',
+  aval: 'Hola, {contacto}. Le saluda {gestor}. Como aval de {nombre}, le informo que su cuenta lleva {dias} de atraso, con {monto} pendientes. Le agradezco su apoyo para ponerla al corriente.',
+  ref: 'Hola, {contacto}. Le saluda {gestor}. {nombre} nos dio su contacto como referencia. ¿Me ayuda a pedirle que se comunique conmigo, por favor? Muchas gracias.',
+  recuerda: 'Hola, {nombre}. Le saluda {gestor}. Le recuerdo que mañana toca su pago de {monto}. Gracias por su puntualidad.',
+  renueva: 'Hola, {nombre}. Le saluda {gestor}. Gracias por cumplir con sus pagos. Por su buen historial ya podemos revisar su renovación. ¿Le interesa que le explique las opciones?'
+};
+  const visHoy = p => (p.vis || []).filter(v => !v.x && v.f === hoy()), pagoHoy = p => p.pagos.some(x => !x.x && !x.ini && x.f === hoy());
+  const quien = p => (p.tel || '')+'|'+p.cliente.trim().toLowerCase(), masDias = (f, k) => { const d = new Date(f+'T12:00'); d.setDate(d.getDate() + k); return ymd(d); };
+  function yo(){ if (D.con && D.con.gestor) return D.con.gestor; try { return (JSON.parse(localStorage.getItem('tel_u')) || {}).nombre || 'su gestor'; } catch(e){ return 'su gestor'; } }
+  const HORA = () => { const h = new Date().getHours(); return !!window.GES_DEMO_URL || (h >= 7 && h < 22); };   // en la vista de prueba no hay límite
+  // Días de atraso: el día 1 es el día de pago que no se cumplió
+  const diasAt = (p, e) => e.liq || !e.falt || !e.sig || (e.vHoy && e.falt === 1) ? 0 : Math.max(0, dif(hoy(), e.sig) + 1), dTxt = n => n + (n === 1 ? ' día' : ' días');
+  function enlace(p, k, e, c){
+    const x = {nombre:p.cliente.split(/\s+/)[0], gestor:yo(), monto:mon(/^d|aval/.test(k) ? e.debe || p.pago : Math.min(p.pago, e.saldo)), dias:dTxt(Math.max(1, diasAt(p, e))), contacto:c ? c.n.split(/\s+/)[0] : ''};
+    const t = ((D.con && D.con.msj || {})[k] || MSJ[k]).replace(/\{(nombre|gestor|monto|dias|contacto)\}/g, (_, q) => x[q]); return 'https://wa.me/52'+(c ? c.tel : p.tel)+'?text='+encodeURIComponent(t);
+  }
+  // Mensajes de hoy: uno por persona al día. Días 1 a 3, al cliente. Desde el día 4, a su aval o referencia, máximo uno por semana
+  const mando = (p, c, dd) => (p.ms || []).some(m => (m.c || '') === (c ? c.id : '') && /^d|aval|ref/.test(m.k) && dif(hoy(), m.f) < dd);
+  function cola(L){
+    const peor = {}, Q = [], sin = []; L.forEach(x => { const d = diasAt(x.p, x.e); if (!d || pagoHoy(x.p)) return; const k = quien(x.p); if (!peor[k] || peor[k].d < d) peor[k] = {p:x.p, e:x.e, d}; });
+    Object.values(peor).forEach(x => {
+      if (x.d <= 3){ if (!x.p.tel) sin.push(x.p.cliente); else if (!mando(x.p, null, 1)) Q.push(Object.assign({k:'d' + x.d}, x)); }
+      else { const C = x.p.ct || []; if (!C.length) sin.push(x.p.cliente); C.forEach(c => { if (!mando(x.p, c, 7)) Q.push(Object.assign({k:c.t, c}, x)); }); }
+    });
+    return {Q:Q.sort((a, b) => a.d - b.d), sin};
+  }
+  const cab = q => q.c ? (q.c.t === 'aval' ? 'Aval' : 'Referencia') + ' de ' + q.p.cliente + ': ' + q.c.n : q.p.cliente;
+  function colaHTML(C){
+    if (!C.Q.length && !C.sin.length) return ''; const q = C.Q[0], h = HORA();
+    return '<div class="panel"><h3>Mensajes de hoy</h3>'+(q ? '<p><b>'+C.Q.length+(C.Q.length === 1 ? ' pendiente' : ' pendientes')+'.</b> Sigue: '+esc(cab(q))+' · '+dTxt(q.d)+' de atraso.</p>'+(h ? '<a class="btn primary" style="width:100%" data-w="'+q.k+'" data-pid="'+q.p.id+'"'+(q.c ? ' data-c="'+q.c.id+'"' : '')+' target="_blank" rel="noopener" href="'+esc(enlace(q.p, q.k, q.e, q.c))+'">Enviar siguiente</a>' : '<p class="mut">Los mensajes se mandan de 7:00 a 22:00.</p>') : '<p>✓ Ya mandaste los de hoy.</p>')
+      + (C.sin.length ? '<p class="mut" style="margin-top:8px">Falta celular o contacto de: '+esc(C.sin.slice(0, 5).join(', '))+(C.sin.length > 5 ? ' y '+(C.sin.length - 5)+' más' : '')+'. Agrégalo en su historial.</p>' : '')+'</div>';
+  }
+  // Puntualidad: de los pagos que ya vencieron, cuántos estaban cubiertos ese mismo día
+  function puntual(p){ const pd = PD[p.kind] || 7, h = hoy(); let v = 0, b = 0; for (let k = 1; k <= p.n; k++){ const f = masDias(p.f, k * pd); if (f >= h) break; v++; if (p.pagos.reduce((t, x) => t + (!x.x && x.f <= f ? x.m : 0), 0) + .05 >= Math.min(p.deuda, k * p.pago)) b++; } return {v, b, pc:v ? Math.round(b / v * 100) : null}; }
+  // Cada cobro se reparte en la misma proporción que la deuda: capital, interés e IVA. Los centavos sobrantes van a capital.
+  function parte(p, m){ const i = p.deuda > 0 ? r2(m * p.int / p.deuda) : 0, v = p.deuda > 0 ? r2(m * p.iva / p.deuda) : 0; return {cap:r2(m - i - v), int:i, iva:v}; }
+  function est(p){
+    const pd = PD[p.kind] || 7, pag = r2(p.pagos.reduce((t, x) => t + (x.x ? 0 : x.m), 0)), dias = Math.max(0, dif(hoy(), p.f)), esp = Math.min(p.n, Math.floor(dias / pd)), cub = p.pago > 0 ? Math.min(p.n, Math.floor((pag + .011) / p.pago)) : 0;
+    const liq = pag >= p.deuda - .05 || cub >= p.n, saldo = liq ? 0 : r2(p.deuda - pag), vHoy = dias > 0 && dias % pd === 0 && dias / pd <= p.n, falt = liq ? 0 : Math.max(0, esp - cub), np = (p.vis || []).some(v => !v.x && v.f === hoy()), atr = Math.max(0, falt - (vHoy && falt > 0 && !np ? 1 : 0));   // el pago de hoy cuenta como atraso en cuanto se registra que no pagó
+    const debe = liq ? 0 : Math.min(saldo, Math.max(0, r2(Math.min(p.deuda, esp * p.pago) - pag))), mora = !atr ? 0 : r2(p.kind === 'diario' ? p.pago * .1 * atr : p.kind === 'semanal' ? 12.5 * saldo / 1000 * atr : p.pago * .05 * atr);
+    return {pag, liq, saldo, falt, atr, vHoy:vHoy && falt > 0 && !np, np, debe, mora, prom:(p.vis || []).filter(v => !v.x && v.pf && !p.pagos.some(x => !x.x && x.f >= v.f && !x.ini)).map(v => v.pf).sort().pop() || '', sig:liq ? '' : ymd(new Date(new Date(p.f+'T12:00').getTime() + (cub + 1) * pd * 864e5)), cub};
+  }
+  const vivos = () => D.p.filter(p => !p.x);
+  const renueva = (p, e) => { if (e.atr || e.np) return false; const u = puntual(p); return (e.liq || e.pag >= p.deuda * .75) && u.v > 0 && u.v - u.b <= 1; };
+  function conteo(L){   // cuenta personas, no préstamos: si una debe en cualquiera de sus préstamos, cuenta con atraso
+    const C = {}; L.forEach(x => { if (x.e.liq) return; const k = quien(x.p); C[k] = (C[k] || 0) || (x.e.atr ? 1 : 0); });
+    const v = Object.values(C), T = L.filter(x => x.visita), H = T.filter(x => pagoHoy(x.p) || visHoy(x.p).length); return {cli:v.length, at:v.filter(Boolean).length, ok:v.filter(y => !y).length, vis:T.length, hechas:H.length, no:T.filter(x => x.e.np && !pagoHoy(x.p)).length};
+  }
+  function dia(f){
+    const t = {cob:0, cap:0, int:0, iva:0, mora:0, seg:0, n:0, esp:0};
+    vivos().forEach(p => { if (p.f === f && !p.ant) t.seg += p.seg; p.pagos.forEach(x => { if (x.x || x.ini || x.f !== f) return; const z = parte(p, x.m); t.cap += z.cap; t.int += z.int; t.iva += z.iva; t.mora += x.mo || 0; t.cob += x.m + (x.mo || 0); t.n++; }); });
+    vivos().forEach(p => { const pagHoy = p.pagos.reduce((s, x) => s + (!x.x && !x.ini && x.f === f ? x.m : 0), 0); t.esp += est(p).debe + pagHoy; });
+    Object.keys(t).forEach(k => t[k] = r2(t[k])); return t;
+  }
+  const reparto = t => { const g = [['cap','Capital que regresa'],['int','Interés'],['iva','IVA (para el SAT)'],['mora','Mora']], T = t.cob || 1; return '<div class="sp" aria-hidden="true">'+g.map(x => t[x[0]] > 0 ? '<i style="width:'+t[x[0]]/T*100+'%;background:'+COL[x[0]]+'"></i>' : '').join('')+'</div><div class="sl">'+g.map(x => '<div><i style="background:'+COL[x[0]]+'"></i><span>'+x[1]+'</span><b>'+mon(t[x[0]])+'</b></div>').join('')+'</div>'; };
+  function pill(p, e){ return e.liq ? '<span class="pl">Liquidado</span>' : e.atr ? '<span class="pl at">'+e.atr+(e.atr === 1 ? ' pago atrasado' : ' pagos atrasados')+'</span>' : e.vHoy ? '<span class="pl hy">Visitar hoy</span>' : '<span class="pl ok">Al corriente</span>'; }
+  function cliente(p){
+    const e = est(p), ab = abierto === p.id;
+    const dA = Math.max(1, diasAt(p, e)), kD = 'd' + Math.min(3, dA), u = puntual(p), man = !e.liq && !e.atr && !e.vHoy && e.sig === masDias(hoy(), 1), ren = renueva(p, e), wa = (k, t, cls) => p.tel ? '<a class="btn'+(cls || '')+'" data-w="'+k+'" target="_blank" rel="noopener" href="'+esc(enlace(p, k, e))+'">'+t+'</a>' : '<button class="btn" data-a="ver">Falta su celular</button>', uv = visHoy(p).pop();
+    return '<div class="cl"><div class="ct"><div><b>'+esc(p.cliente)+'</b><span class="mut">'+esc(p.prod)+' · pago '+e.cub+' de '+p.n+(e.sig ? ' · '+(dif(e.sig, hoy()) >= 0 ? 'sigue ' : 'desde ')+fTxt(e.sig) : '')+'</span></div>'+pill(p, e)+'</div>'
+      + '<div class="ct"><span class="mut">Saldo <b style="font-size:14px;color:var(--ink)">'+mon(e.saldo)+'</b></span>'+(e.debe ? '<span class="mut">Debe hoy <b style="font-size:14px;color:var(--ink)">'+mon(e.debe)+'</b></span>' : '')+'</div>'
+      + (e.prom && !e.liq ? '<span class="mut">'+(e.prom < hoy() ? '<b style="color:var(--danger)">No cumplió su promesa del '+fTxt(e.prom)+'</b>' : 'Prometió pagar el <b style="color:var(--ink)">'+fTxt(e.prom)+'</b>')+'</span>' : '')
+      + (uv && !pagoHoy(p) ? '<div class="np"><b>Hoy no pagó: '+MOT[uv.r].toLowerCase()+'</b><span class="mut">'+dTxt(dA)+' de atraso.'+(mando(p, null, 1) ? ' Mensaje abierto en WhatsApp.' : '')+'</span>'+(HORA() ? wa(kD, mando(p, null, 1) ? 'Mandar otra vez' : 'Enviar mensaje', mando(p, null, 1) ? '' : ' primary') : '<span class="mut">Los mensajes se mandan de 7:00 a 22:00.</span>')+'</div>' : '')
+      + (ren ? '<div class="np si"><b>Listo para renovar</b><span class="mut">Pagó a tiempo '+u.b+' de '+u.v+'.</span>'+wa('renueva', 'Invitar a renovar')+'</div>' : man ? '<div class="np si"><span class="mut">Su pago toca mañana.</span>'+wa('recuerda', 'Recordar pago')+'</div>' : '')
+      + (nopa === p.id ? '<form class="fo" data-f="nopago"><label>¿Qué pasó?<select name="r">'+Object.keys(MOT).map(k => '<option value="'+k+'">'+MOT[k]+'</option>').join('')+'</select></label><label>Fecha en que prometió pagar (si te la dio)<input name="pf" type="date" min="'+masDias(hoy(), 1)+'"></label>'+(p.tel && HORA() ? '<button class="btn primary" value="wa">Guardar y mandar mensaje</button><button class="btn" value="no">Solo guardar</button>' : '<button class="btn primary" value="no">Guardar</button>')+'</form>' : '')
+      + (otro === p.id ? '<form class="fo" data-f="otro"><label>Monto del pago<input name="m" inputmode="decimal" required placeholder="0.00" value="'+(Math.min(p.pago, e.saldo) || '')+'"></label><label>Mora cobrada'+(e.mora ? ' (sugerida '+mon(e.mora)+')' : '')+'<input name="mo" inputmode="decimal" placeholder="0.00"></label><label>Fecha<input name="f" type="date" value="'+hoy()+'" min="'+p.f+'" max="'+hoy()+'" required></label><button class="btn primary">Guardar pago</button></form>' : '')
+      + '<div class="ac">'+(e.liq ? '' : '<button class="btn primary" data-a="pago">Pagó '+mon(Math.min(p.pago, e.saldo))+'</button>'+(e.falt > 0 && !e.np ? '<button class="btn" data-a="nopa">'+(nopa === p.id ? 'Cancelar' : 'No pagó')+'</button>' : '')+'<button class="btn" data-a="otro">'+(otro === p.id ? 'Cancelar' : 'Otro monto o mora')+'</button>')+(p.tel ? '<a class="btn" href="tel:'+esc(p.tel)+'" style="text-decoration:none">Llamar</a>' : '')+'<button class="btn ghost" data-a="ver" aria-expanded="'+ab+'">'+(ab ? 'Cerrar' : 'Historial')+'</button></div>'
+      + (ab ? '<div><form class="fo" data-f="tel" style="margin-bottom:10px"><label>Celular del cliente<input name="tel" inputmode="tel" maxlength="14" value="'+esc(p.tel)+'"></label><button class="btn">Guardar celular</button></form>'+(p.ct && p.ct.length ? p.ct.map(c => '<div class="pg"><span><b>'+esc(c.n)+'</b> · '+(c.t === 'aval' ? 'aval' : 'referencia')+'</span><span>'+esc(c.tel)+'</span><button class="btn small" data-a="quitac" data-id="'+c.id+'">Quitar</button></div>').join('') : '')
+        + '<form class="fo" data-f="dom" style="margin:10px 0"><label>Domicilio<input name="dom" maxlength="140" value="'+esc(p.dom || '')+'" autocomplete="off"></label><label>Coordenadas de Google Maps (opcional)<input name="co" placeholder="20.05431, -99.34120" value="'+(p.geo ? p.geo[0]+', '+p.geo[1] : '')+'" autocomplete="off"></label><button class="btn">Guardar domicilio</button><button type="button" class="btn'+(p.geo ? '' : ' primary')+'" data-a="aqui">'+(buscaG === p.id ? 'Buscando ubicación…' : p.geo ? 'Actualizar: estoy en su domicilio' : 'Estoy en su domicilio: guardar ubicación')+'</button></form>'
+        + ((p.ct || []).length < 4 ? '<form class="fo" data-f="ct" style="margin:10px 0"><label>Contacto<select name="t"><option value="ref">Referencia</option><option value="aval">Aval (firmó el crédito)</option></select></label><label>Nombre<input name="n" maxlength="40" required autocomplete="off"></label><label>Celular<input name="tel" inputmode="tel" maxlength="14" required autocomplete="off"></label><label class="ck"><input type="checkbox" name="ok" required><span>Autorizó que lo contactemos</span></label><button class="btn">Agregar contacto</button><span class="mut">A la referencia nunca se le menciona la deuda.</span></form>' : '')
+        + (u.v ? '<p class="mut">Puntualidad: '+u.b+' de '+u.v+' pagos a tiempo ('+u.pc+'%).</p>' : '')+(p.vis || []).filter(v => !v.x).slice(-10).reverse().map(v => '<div class="pg"><span>'+fTxt(v.f)+' · no pagó</span><span>'+MOT[v.r]+(v.pf ? ' ('+fTxt(v.pf)+')' : '')+'</span><button class="btn small" data-a="quitav" data-id="'+v.id+'">Borrar</button></div>').join('')+(p.pagos.length ? p.pagos.slice().reverse().map(x => '<div class="pg'+(x.x ? ' x' : '')+'"><span>'+(x.ini ? 'Pagado antes de registrarlo' : fTxt(x.f))+'</span><span>'+mon(x.m)+(x.mo ? ' + '+mon(x.mo)+' mora' : '')+'</span>'+(x.x ? '<span>Anulado</span>' : '<button class="btn small" data-a="anula" data-id="'+x.id+'">'+(confQ === x.id ? '¿Seguro?' : 'Anular')+'</button>')+'</div>').join('') : '<p class="mut">Todavía no hay pagos.</p>')+'<div class="pg"><span class="mut">'+(D.con && D.con.perm && D.con.perm.ganancia === false ? 'Préstamo de '+mon(p.cap) : 'Capital '+mon(p.cap)+' · interés '+mon(p.int)+' · IVA '+mon(p.iva))+'</span><button class="btn small danger" data-a="quita">'+(confQ === p.id ? '¿Quitar préstamo?' : 'Quitar')+'</button></div></div>' : '') + '</div>';
+  }
+  // ---- Mapa y ruta: a quién toca visitar cada día, en orden de cercanía ----
+  function tocaEl(x, f){ const p = x.p, e = x.e; if (e.liq) return false; if (f === hoy()) return x.visita && !pagoHoy(p) && !visHoy(p).length; const pd = PD[p.kind] || 7, d = dif(f, p.f), k = d / pd; return e.prom === f || (d > 0 && d % pd === 0 && k <= p.n && e.cub < k); }
+  function mapaHTML(L){
+    const f = rDia && rDia >= hoy() ? rDia : hoy(), T = L.filter(x => tocaEl(x, f)), C = T.filter(x => x.p.geo).map(x => ({g:x.p.geo, x})), sin = T.filter(x => !x.p.geo), ini = f === hoy() ? yoG : null, S = window.Mapa.ruta(C, ini), km = window.Mapa.largo(S, ini), otros = L.filter(x => !x.e.liq && x.p.geo && !T.includes(x));
+    const dias = Array.from({length:7}, (_, i) => masDias(hoy(), i)), nom = (d, i) => i === 0 ? 'Hoy' : i === 1 ? 'Mañana' : new Date(d+'T12:00').toLocaleDateString('es-MX',{weekday:'short', day:'numeric'}), E = window.Mapa.enlaces(S, ini), col = x => x.e.atr ? '#B42318' : '#0B7A5E';
+    const M = window.Mapa.html({titulo:'Ruta de visitas', alto:320, pts:otros.map(x => ({g:x.p.geo, c:'#8a9a95', t:x.p.cliente})).concat(S.map((s, i) => ({g:s.g, n:i + 1, c:col(s.x), t:s.x.p.cliente})), ini ? [{g:ini, c:'#2F5BD3', t:'Tú'}] : []), lineas:S.length ? [{g:(ini ? [ini] : []).concat(S.map(s => s.g)), c:'#2F5BD3'}] : []});
+    return '<div class="chs" role="group" aria-label="Día">'+dias.map((d, i) => '<button data-a="rdia" data-d="'+d+'" aria-pressed="'+(d === f)+'">'+nom(d, i)+' '+L.filter(x => tocaEl(x, d)).length+'</button>').join('')+'</div>'
+      + (M || '<div class="panel"><p class="mut">Todavía no hay clientes con ubicación. Ábrelos en su domicilio y toca «Estoy en su domicilio».</p></div>')
+      + (S.length ? '<div class="panel"><div class="ct"><div><b>'+S.length+(S.length === 1 ? ' visita' : ' visitas')+' · '+km.toFixed(1)+' km</b><span class="mut">Orden por cercanía'+(ini ? ' desde donde estás' : '')+'. Distancia en línea recta.</span></div></div><div class="ac" style="margin:10px 0">'+E.map((u, i) => '<a class="btn primary" target="_blank" rel="noopener" href="'+esc(u)+'">'+(E.length > 1 ? 'Tramo '+(i + 1) : 'Abrir ruta en Google Maps')+'</a>').join('')+'</div>'
+        + S.map((s, i) => '<div class="pg"><span><b>'+(i + 1)+'. '+esc(s.x.p.cliente)+'</b><span class="mut" style="display:block">'+(s.x.p.dom ? esc(s.x.p.dom)+' · ' : '')+mon(f === hoy() ? s.x.e.debe || s.x.p.pago : s.x.p.pago)+(s.x.e.atr ? ' · con atraso' : '')+'</span></span><button class="btn small" data-a="abre" data-n="'+esc(s.x.p.cliente)+'">Registrar</button></div>').join('')+'</div>' : T.length ? '' : '<div class="panel"><p class="mut">No hay visitas para ese día.</p></div>')
+      + (sin.length ? '<div class="panel"><h3>Sin ubicación guardada</h3>'+sin.map(x => '<div class="pg"><span>'+esc(x.p.cliente)+(x.p.dom ? '<span class="mut" style="display:block">'+esc(x.p.dom)+'</span>' : '')+'</span><button class="btn small" data-a="abre" data-n="'+esc(x.p.cliente)+'">Abrir</button></div>').join('')+'</div>' : '');
+  }
+  function alta(){
+    const L = window.CalcApp.productos();
+    return '<form class="panel fo" data-f="alta"><label>Cliente<input name="cliente" maxlength="60" required autocomplete="off"></label><label>Celular (opcional)<input name="tel" inputmode="tel" maxlength="14" autocomplete="off"></label><label>Producto<select name="pid">'+L.map(x => '<option value="'+esc(x.id)+'">'+esc(x.name)+'</option>').join('')+'</select></label><label>Capital prestado<input name="cap" inputmode="decimal" required placeholder="0.00"></label><label>Fecha en que se entregó<input name="f" type="date" max="'+hoy()+'" value="'+hoy()+'" required></label><label>Ya había pagado (si es de antes)<input name="ini" inputmode="decimal" placeholder="0.00"></label><label>Domicilio (opcional)<input name="dom" maxlength="140" autocomplete="off"></label><button class="btn primary">Guardar cliente</button></form>';
+  }
+  function cierre(t){
+    const c = D.c[hoy()], ok = c && (D.con && D.con.conf || []).includes(hoy()) && c.cob === t.cob;
+    return '<div class="panel"><h3>Cierre del día</h3>'+(c ? '<p>'+(ok ? '✓ Tu gerente confirmó tu cierre.' : c.cob !== t.cob ? 'Cambiaste cobros después de cerrar. Cierra otra vez.' : 'Cerraste con '+mon(c.contado)+(c.contado !== c.cob ? '. Diferencia: '+mon(r2(c.contado - c.cob)) : ', sin diferencia')+'.')+'</p>' : '')
+      + '<form class="fo" data-f="cierre"><label>Efectivo y transferencias que traes<input name="contado" inputmode="decimal" required placeholder="'+t.cob.toFixed(2)+'" value="'+(c ? c.contado : '')+'"></label><label>Nota (opcional)<input name="nota" maxlength="160" value="'+esc(c ? c.nota : '')+'"></label><button class="btn'+(c && c.cob === t.cob ? '' : ' primary')+'">'+(c ? 'Volver a cerrar' : 'Cerrar mi día')+'</button></form></div>';
+  }
+  function conexion(){
+    if (!URL_G) return '<p class="mut">Tus clientes y cobros se guardan solo en este equipo.</p>';
+    const c = D.con, pen = D.p.filter(p => !p.s).length + Object.values(D.c).filter(x => !x.s).length;
+    if (!c || !c.token) return '<div class="panel"><h3>Conectar con mi gerente</h3>'+segReg()+(modo === 'reg' ? reg.html(telU())+'</div>' : '<p class="mut">Pídele tu clave o regístrate con el código de tu gerencia. Tu gerente verá tus clientes, préstamos, cobros y cierres. El administrador verá los totales en su panel; los datos se guardan en su hoja privada.</p><form class="fo" data-f="con"><label>Mi celular<input name="cel" inputmode="tel" maxlength="14" required value="'+esc((c && c.cel) || (()=>{ try { return (JSON.parse(localStorage.getItem('tel_u')) || {}).cel || ''; } catch(e){ return ''; } })())+'"></label><label>Clave<input name="clave" maxlength="12" autocomplete="off" autocapitalize="characters" required></label><button class="btn primary">Conectar</button></form><p class="er" role="alert">'+esc(msg)+'</p></div>');
+    return '<div class="panel"><div class="ct"><div><b>'+esc(c.gerente ? 'Conectado con '+c.gerente : 'Conectado')+'</b><span class="mut">Gerencia '+esc(c.gerencia)+' · '+(enviando ? 'enviando…' : pen ? pen+(pen === 1 ? ' cambio' : ' cambios')+' por enviar' : 'todo enviado')+'</span></div><button class="btn small" data-a="enviar">Enviar ahora</button></div><p class="er" role="alert" style="margin-top:8px">'+esc(msg)+'</p></div>';
+  }
+  function pinta(){
+    if (!el || !el.isConnected) return; const t = dia(hoy()), L = vivos().map(p => { const e = est(p); return {p, e, visita:pagoHoy(p) || visHoy(p).length > 0 || (!e.liq && (e.falt > 0 || e.prom === hoy()))}; }), K = conteo(L), bus = q.trim().toLowerCase();
+    const F = {hoy:x => x.visita && !pagoHoy(x.p) && !visHoy(x.p).length, ok:x => !x.e.liq && !x.e.atr, man:x => !x.e.liq && !x.e.atr && !x.e.vHoy && x.e.sig === masDias(hoy(), 1), ren:x => renueva(x.p, x.e), no:x => x.e.np && !pagoHoy(x.p), at:x => x.e.atr > 0, todos:x => !x.e.liq, liq:x => x.e.liq};
+    const V = L.filter(F[filtro]).filter(x => !bus || x.p.cliente.toLowerCase().includes(bus)).sort((a, b) => b.e.atr - a.e.atr || b.e.debe - a.e.debe);
+    el.innerHTML = '<div class="sec-head"><div><h2>Mi cartera</h2><p>Registra a quién le prestaste y lo que te pagan. Cada cobro se separa solo.</p></div><div class="tools"><button class="btn primary" data-a="forma">'+(forma ? 'Cancelar' : '+ Cliente')+'</button></div></div>'
+      + asisHTML() + (aviso ? '<p class="er" role="status">'+esc(aviso)+'</p>' : '') + (desh ? '<div class="np si ds" role="status"><span>✓ '+esc(desh.p.cliente)+': '+mon(desh.x.m + (desh.x.mo || 0))+' registrado.</span><button class="btn small" data-a="desh">Deshacer</button></div>' : '') + (forma ? alta() : '')
+      + '<div class="gk"><div><small>Clientes</small><b>'+K.cli+'</b></div><div><small>Al corriente</small><b style="color:var(--up)">'+K.ok+'</b></div><div><small>Con atraso</small><b'+(K.at ? ' style="color:var(--danger)"' : '')+'>'+K.at+'</b></div><div><small>Visitas de hoy</small><b>'+K.hechas+' de '+K.vis+'</b></div><div><small>Meta de hoy</small><b>'+mon0(t.esp)+'</b></div><div><small>Cobrado hoy</small><b>'+mon0(t.cob)+'</b></div></div>'
+      + (L.length ? '<div class="sg" style="margin:0" role="group" aria-label="Vista"><button data-a="vlista" aria-pressed="'+!vistaM+'">Lista</button><button data-a="vmapa" aria-pressed="'+vistaM+'">Mapa y ruta</button></div>' : '')
+      + (vistaM && L.length ? mapaHTML(L) : '<div class="chs" role="group" aria-label="Filtrar">'+[['hoy','Visitar hoy'],['no','No pagaron hoy'],['at','Con atraso'],['ok','Al corriente'],['man','Mañana'],['ren','Para renovar'],['todos','Todos'],['liq','Liquidados']].map(x => '<button data-fl="'+x[0]+'" aria-pressed="'+(filtro === x[0])+'">'+x[1]+' '+L.filter(F[x[0]]).length+'</button>').join('')+'</div>'
+      + (filtro === 'hoy' || filtro === 'at' || filtro === 'no' ? colaHTML(cola(L)) : '')
+      + (L.length > 6 ? '<input data-q placeholder="Buscar cliente" aria-label="Buscar cliente" value="'+esc(q)+'">' : '')
+      + '<div class="li">'+(V.length ? V.map(x => '<div data-p="'+x.p.id+'">'+cliente(x.p)+'</div>').join('') : '<div class="panel"><p class="mut">'+(!L.length ? 'Agrega tu primer cliente con «+ Cliente», o calcula un préstamo y toca «Pasar a mi cartera».' : filtro === 'hoy' ? (K.vis ? 'Terminaste tus visitas de hoy.' : 'No tienes visitas para hoy.') : 'No hay clientes aquí.')+'</p></div>')+'</div>')
+      + (t.n || D.c[hoy()] ? '<div class="panel"><h3>Lo que cobraste hoy</h3>'+(D.con && D.con.perm && D.con.perm.ganancia === false ? '<p>'+mon(t.cob)+' en '+t.n+(t.n === 1 ? ' cobro' : ' cobros')+'</p>' : reparto(t))+(t.seg ? '<p class="mut" style="margin-top:8px">Aparte, '+mon(t.seg)+' de seguros descontados al entregar.</p>' : '')+'</div>' : '') + (L.length ? cierre(t) : '') + conexion();
+  }
+  function nuevo(x){   // x: {cliente, tel, pid, cap, f, seg?, ini?}
+    const r = window.CalcApp.calcular({productId:x.pid, capital:x.cap, sucursal:x.sucursal || '', pendN:0, pendAmt:0, seguro:x.seg}); if (!r || !(r.cap > 0) || !(r.pago > 0)) return null;
+    const p = {id:uid(), f:x.f, cliente:x.cliente, tel:String(x.tel || '').replace(/\D/g,'').slice(-10), pid:r.p.id, prod:r.p.name, kind:r.p.kind || 'semanal', n:r.n, cap:r.cap, int:r.interes, iva:r.iva, deuda:r.deuda, pago:r.pago, seg:r.seg, entrega:r2(r.cap - r.seg), pagos:[], s:0};
+    if (x.ini > 0){ p.pagos.push({id:uid(), f:x.f, m:Math.min(x.ini, p.deuda), mo:0, ini:1}); }
+    if (x.f !== hoy()) p.ant = 1; filtro = 'todos'; D.p.unshift(p); toca(p); return p;
+  }
+  // ---- Envío ----
+  const ERR = {clave:'El celular o la clave no son correctos.', limite:'Demasiados intentos. Espera una hora.', datos:'Escribe tu celular de 10 dígitos y tu clave.', suspendido:'Tu acceso está pausado. Habla con tu gerente.', sesion:'Tu sesión se cerró. Pide una clave nueva a tu gerente.', baja:'Tu acceso terminó y los datos se borraron de este equipo.', servidor:'El servidor tuvo un error. Se reintenta solo.'};
+  async function pide(o){ const c = new AbortController(), t = setTimeout(() => c.abort(), 25000); try { const r = await fetch(URL_G, {method:'POST', body:JSON.stringify(o), signal:c.signal}); if (!r.ok) throw 0; return await r.json(); } finally { clearTimeout(t); } }
+  function programa(){ if (!URL_G || !D.con || !D.con.token) return; clearTimeout(reloj); reloj = setTimeout(envia, 4000); }
+  const quieto = () => { const a = document.activeElement; if (!(a && el && el.contains(a) && /INPUT|SELECT/.test(a.tagName))) pinta(); };
+  async function envia(manual){
+    if (!D.con || !D.con.token || enviando) return; if (!navigator.onLine){ msg = manual ? 'Sin internet. Se envía solo cuando regrese.' : ''; quieto(); return; }
+    enviando = true; msg = ''; quieto();
+    try {
+      for (let i = 0; i < 30; i++){
+        const L = D.p.filter(p => !p.s).slice(0, 40), C = Object.keys(D.c).filter(f => !D.c[f].s).slice(0, 7), foto = L.map(p => JSON.stringify(p)), fc = C.map(f => JSON.stringify(D.c[f]));
+        const as = (D.as || []).filter(x => !x.esp || Date.now() - x.hora > 15000).slice(0, 8), us = window.Uso ? window.Uso.lote() : [], r = await pide({a:'g_sync', token:D.con.token, asis:as.map(x => ({t:x.t, hora:x.hora, off:Date.now() - x.hora > 120000, g:x.g})), ses:us, prestamos:L, cierres:C.map(f => Object.assign({fecha:f}, D.c[f]))});
+        if (!r.ok){ msg = ERR[r.error] || ERR.servidor; if (r.error === 'baja'){ D = {p:[], c:{}, con:null}; if (window.Uso) window.Uso.borra(); }
+          if (r.error === 'sesion'){ D.p = D.p.filter(p => !p.s); delete D.con.token; }   // en este equipo solo queda lo que no se alcanzó a enviar
+          if (r.error === 'suspendido') D.con.pausa = 1; guarda(); porton(); break; }
+        D.as = (D.as || []).filter(x => !as.includes(x)); if (window.Uso && r.ses) window.Uso.listo(r.ses, us);
+        L.forEach((p, j) => { if (r.recibidos.includes(p.id) && JSON.stringify(p) === foto[j]) p.s = 1; }); C.forEach((f, j) => { if (JSON.stringify(D.c[f]) === fc[j]) D.c[f].s = 1; });   // si cambió mientras se enviaba, se manda otra vez
+        Object.assign(D.con, {gestor:r.gestor, gerente:r.gerente, gerencia:r.gerencia, conf:r.confirmados, perm:r.perm, msj:r.msj, asis:r.asis, jor:r.jor, ok:Date.now()}); delete D.con.pausa; guarda(); porton();
+        if (!D.p.some(p => !p.s) && !Object.values(D.c).some(c => !c.s)) break; if (!L.some(p => p.s) && !C.length) break;
+      }
+    } catch(e){ msg = 'No hay conexión con tu gerente. Se reintenta solo.'; }
+    enviando = false; quieto();
+  }
+  // ---- Registro y asistencia ----
+  const reg = window.Registro({key:'reg_g', pre:'g_', codigo:'Código de invitación de tu gerencia', jefe:'gerente', pide:x => pide(x), pinta:() => { modo = 'reg'; porton(); pinta(); },
+    activa(r, cel){ msg = ''; D.con = {cel, token:r.token, gestor:r.gestor, gerente:r.gerente, gerencia:r.gerencia, conf:r.confirmados, perm:r.perm, msj:r.msj, asis:r.asis, jor:r.jor, ok:Date.now()}; D.p.forEach(x => { x.s = 0; }); guarda(); porton(); pinta(); envia(); }});
+  const telU = () => { try { return JSON.parse(localStorage.getItem('tel_u')); } catch(e){ return null; } }, segReg = () => '<div class="sg" role="group" aria-label="Cómo entrar"><button type="button" data-pm="clave" aria-pressed="'+(modo === 'clave')+'">Tengo clave</button><button type="button" data-pm="reg" aria-pressed="'+(modo === 'reg')+'">Registrarme</button></div>';
+  document.addEventListener('click', e => { const m = e.target.closest('[data-pm]'); if (m && el && el.contains(m)){ modo = m.dataset.pm; msg = ''; pinta(); } });
+  let modo = reg.activo() ? 'reg' : 'clave';
+  const hm = t => { const d = new Date(t); return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); }, durTxt = s => { const m = Math.round(s / 60); return m < 60 ? m+' min' : Math.floor(m / 60)+' h '+m % 60+' min'; };
+  function asisHTML(){
+    if (!URL_G || !D.con || !D.con.token) return ''; const a = D.con.asis && D.con.asis.fecha === hoy() ? D.con.asis : null, q = (D.as || []).filter(x => ymd(new Date(x.hora)) === hoy()), qe = q.find(x => x.t === 'entrada'), qs = q.find(x => x.t === 'salida');
+    const jor = () => { if (window.Uso) window.Uso.ubica = conGps() && !!(a || qe) && !(a && a.salida || qs); }; jor(); const ent = a ? a.entrada : qe ? hm(qe.hora) : '', sal = a && a.salida || (qs ? hm(qs.hora) : '');
+    return '<div class="panel"><div class="ct"><div><b>'+(ent ? 'Entrada '+ent+(sal ? ' · salida '+sal : '') : 'Asistencia de hoy')+'</b><span class="mut">'+(!ent ? 'Registra tu entrada al empezar.'+(conGps() ? ' Tu ubicación se guarda al entrar, salir, cobrar y visitar, solo durante tu jornada.' : '') : a && a.ok ? '✓ Confirmada por tu gerente' : a && a.no ? 'Tu gerente no la aprobó. Habla con él.' : q.length ? 'Se envía cuando haya internet.' : 'Falta que tu gerente la confirme.')+(a && a.retardo ? ' · con retardo' : '')+(window.Uso ? ' · uso de hoy: '+durTxt(window.Uso.hoy()) : '')+'</span></div>'+(!ent ? '<button class="btn primary" data-a="entrada">Registrar entrada</button>' : !sal ? '<button class="btn" data-a="salida">'+(confQ === 'salida' ? '¿Terminaste?' : 'Registrar salida')+'</button>' : '')+'</div></div>';
+  }
+  // Puerta: si el administrador deja la básica «solo personal autorizado», sin clave vigente no se abre
+  const puerta = document.createElement('div'); puerta.id = 'gesPuerta'; puerta.className = 'gc'; puerta.hidden = true; document.body.appendChild(puerta);
+  const SIN_RED = 72*3600*1000; let cerrado = true; try { cerrado = localStorage.getItem('gestor_cerrado') !== '0'; } catch(e){}
+  function porton(){
+    const c = D.con || {}, pm = c.token && c.perm || {}; document.body.classList.toggle('sin-com', pm.comision === false); document.body.classList.toggle('sin-gan', pm.ganancia === false);
+    if (!URL_G || !cerrado || (c.token && !c.pausa && Date.now() - (c.ok || 0) < SIN_RED)){ puerta.hidden = true; return; }
+    const t = msg || (c.pausa ? ERR.suspendido : c.token ? 'Pasaron 72 horas sin conexión. Conéctate a internet para seguir.' : ''), cel = c.cel || (() => { try { return (JSON.parse(localStorage.getItem('tel_u')) || {}).cel || ''; } catch(e){ return ''; } })();
+    puerta.innerHTML = '<div class="panel"><h2 style="margin:0 0 6px;font:700 22px/1.2 var(--f-display)">Solo personal autorizado</h2>'+(c.token ? '' : '<div class="sg" role="group" aria-label="Cómo entrar"><button type="button" data-pm="clave" aria-pressed="'+(modo === 'clave')+'">Tengo clave</button><button type="button" data-pm="reg" aria-pressed="'+(modo === 'reg')+'">Registrarme</button></div>')
+      + (modo === 'reg' && !c.token ? reg.html((() => { try { return JSON.parse(localStorage.getItem('tel_u')); } catch(e){ return null; } })()) : '<p class="mut" style="font-size:14px">Entra con tu celular y la clave que te dio tu gerente.</p><form class="fo" data-f="con"><label>Mi celular<input name="cel" inputmode="tel" maxlength="14" required value="'+esc(cel)+'"></label><label>Clave<input name="clave" maxlength="12" autocomplete="off" autocapitalize="characters" required></label><button class="btn primary">Entrar</button></form><p class="er" role="alert" style="margin-top:10px">'+esc(t)+'</p>'+(c.token ? '<button class="btn" data-pu="1" type="button">Intentar otra vez</button>' : ''))+'</div>';
+    puerta.hidden = false;
+  }
+  puerta.addEventListener('click', e => { const m = e.target.closest('[data-pm]'); if (m){ modo = m.dataset.pm; msg = ''; return porton(); } if (e.target.closest('[data-pu]')) envia(true); });
+  async function revisa(){ if (!URL_G || !navigator.onLine) return; try { const r = await pide({a:'g_config'}); if (r.ok){ cerrado = r.cerrado !== false; try { localStorage.setItem('gestor_cerrado', cerrado ? '1' : '0'); } catch(e){} } } catch(e){} porton(); }
+  porton(); revisa(); window.addEventListener('online', revisa);
+  document.addEventListener('submit', async ev => {
+    const f = ev.target; if (!((el && el.contains(f)) || puerta.contains(f))) return; ev.preventDefault(); const v = n => f.elements[n].value.trim(), pp = f.closest('[data-p]'), p = pp && D.p.find(x => x.id === pp.dataset.p); aviso = '';
+    if (f.dataset.f === 'alta'){
+      const cap = amt(v('cap')); if (!v('cliente') || !(cap > 0) || v('f') > hoy()){ aviso = 'Revisa el nombre, el capital y la fecha.'; return pinta(); }
+      const n = nuevo({cliente:v('cliente'), tel:v('tel'), pid:v('pid'), cap, f:v('f'), ini:amt(v('ini'))}); if (!n) aviso = 'No se pudo calcular ese producto.'; else { if (v('dom')){ n.dom = v('dom'); toca(n); } forma = false; filtro = 'todos'; } pinta();
+    } else if (f.dataset.f === 'otro' && p){
+      const m = amt(v('m')), mo = amt(v('mo')), e = est(p); if (!(m > 0) && !(mo > 0)) return; if (m > e.saldo + .01){ aviso = 'El pago es mayor que el saldo de '+p.cliente+' ('+mon(e.saldo)+').'; return pinta(); } if (v('f') > hoy() || v('f') < p.f) return;
+      p.pagos.push(Object.assign({id:uid(), f:v('f'), m, mo}, v('f') === hoy() ? {h:hhmm()} : {})); if (v('f') === hoy()) ubica(p.pagos[p.pagos.length - 1], p); desh = {p, x:p.pagos[p.pagos.length - 1]}; otro = ''; toca(p); pinta();
+    } else if (f.dataset.f === 'nopago' && p){
+      const o = {id:uid(), f:hoy(), h:hhmm(), r:v('r')}, pf = v('pf'); if (o.r === 'promesa' && !pf){ aviso = 'Escribe la fecha en que prometió pagar.'; return pinta(); } if (pf > hoy()) o.pf = pf;
+      (p.vis = p.vis || []).push(o); ubica(o, p); const e = est(p), kk = 'd' + Math.min(3, Math.max(1, diasAt(p, e))), url = ev.submitter && ev.submitter.value === 'wa' ? enlace(p, kk, e) : ''; if (url) (p.ms = p.ms || []).push({f:hoy(), k:kk}); nopa = ''; toca(p); pinta(); if (url) window.open(url, '_blank', 'noopener');
+    } else if (f.dataset.f === 'dom' && p){
+      const t = v('co'), m = t.match(/(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{2,3}\.\d{3,})/); if (t && !m){ aviso = 'Pega las coordenadas así: 20.05431, -99.34120'; return pinta(); } if (m) p.geo = [+(+m[1]).toFixed(5), +(+m[2]).toFixed(5), 0]; p.dom = v('dom'); toca(p); pinta();
+    } else if (f.dataset.f === 'ct' && p){
+      const t = v('tel').replace(/\D/g,'').slice(-10); if (t.length !== 10 || v('n').length < 2){ aviso = 'Escribe el nombre y un celular de 10 dígitos.'; return pinta(); } if (t === p.tel){ aviso = 'Ese es el celular del cliente.'; return pinta(); }
+      (p.ct = p.ct || []).push({id:uid(), n:v('n'), tel:t, t:v('t')}); toca(p); pinta();
+    } else if (f.dataset.f === 'tel' && p){ const t = v('tel').replace(/\D/g,'').slice(-10); if (t && t.length !== 10){ aviso = 'El celular debe tener 10 dígitos.'; return pinta(); } p.tel = t; toca(p); pinta();
+    } else if (f.dataset.f === 'cierre'){ D.c[hoy()] = Object.assign(dia(hoy()), {contado:amt(v('contado')), nota:v('nota'), s:0}); guarda(); pinta(); envia(); }
+    else if (f.dataset.f === 'con'){
+      const cel = v('cel').replace(/\D/g,'').slice(-10); if (cel.length !== 10){ msg = ERR.datos; porton(); return pinta(); } f.querySelector('button').disabled = true;
+      try { const r = await pide({a:'g_entrar', cel, clave:v('clave')});
+        if (r.ok){ msg = ''; D.con = {cel, token:r.token, gestor:r.gestor, gerente:r.gerente, gerencia:r.gerencia, conf:r.confirmados, perm:r.perm, msj:r.msj, asis:r.asis, jor:r.jor, ok:Date.now()}; (r.prestamos || []).forEach(x => { if (!D.p.some(y => y.id === x.id)) D.p.push(Object.assign(x, {s:1})); }); D.p.forEach(x => { if (!(r.prestamos || []).some(y => y.id === x.id)) x.s = 0; }); guarda(); envia(); } else msg = ERR[r.error] || ERR.servidor;
+      } catch(e){ msg = 'No hay conexión. Revisa tu internet.'; } porton(); pinta();
+    }
+  });
+  document.addEventListener('click', ev => {
+    const w0 = ev.target.closest('[data-w]'); if (w0 && el && el.contains(w0)){ const id = w0.dataset.pid || w0.closest('[data-p]').dataset.p, z = D.p.find(x => x.id === id), o = {f:hoy(), k:w0.dataset.w}; if (w0.dataset.c) o.c = w0.dataset.c; if (z){ (z.ms = z.ms || []).push(o); toca(z); setTimeout(pinta, 400); } return; }
+    const b = ev.target.closest('button'); if (!b || !el || !el.contains(b)) return; const a = b.dataset.a, w = b.closest('[data-p]'), p = w && D.p.find(x => x.id === w.dataset.p); if (b.dataset.fl){ filtro = b.dataset.fl; return pinta(); } if (!a) return; aviso = '';
+    const c0 = confQ, ds = desh; confQ = ''; desh = null;
+    if (a === 'desh'){ if (ds){ ds.x.x = 1; toca(ds.p); } return pinta(); }
+    if (a === 'forma'){ forma = !forma; pinta(); const i = el.querySelector('[name=cliente]'); if (i) i.focus(); }
+    else if (a === 'enviar') envia(true);
+    else if (a === 'entrada' || a === 'salida'){ if (a === 'salida' && c0 !== 'salida'){ confQ = 'salida'; return pinta(); } const o = {t:a, hora:Date.now(), esp:conGps() ? 1 : 0}; (D.as = D.as || []).push(o); guarda(); pinta(); (o.esp ? window.Mapa.donde() : Promise.resolve(null)).then(g => { if (g) o.g = g; delete o.esp; guarda(); envia(); }); }
+    else if (a === 'pago'){ const e = est(p); if (e.saldo > 0){ if (p.pagos.some(x => !x.x && !x.ini && x.f === hoy()) && c0 !== 'd'+p.id){ confQ = 'd'+p.id; aviso = p.cliente+' ya tiene un pago hoy. Toca otra vez para agregar otro.'; return pinta(); } p.pagos.push({id:uid(), f:hoy(), h:hhmm(), m:Math.min(p.pago, e.saldo), mo:0}); ubica(p.pagos[p.pagos.length - 1], p); desh = {p, x:p.pagos[p.pagos.length - 1]}; toca(p); pinta(); } }
+    else if (a === 'nopa'){ nopa = nopa === p.id ? '' : p.id; otro = ''; pinta(); }
+    else if (a === 'aqui'){ buscaG = p.id; pinta(); window.Mapa.donde().then(g => { buscaG = ''; if (g){ p.geo = g; toca(p); aviso = g[2] > 80 ? 'Ubicación guardada, pero con poca precisión ('+g[2]+' m). Si puedes, repite al aire libre.' : ''; } else aviso = 'No se pudo obtener la ubicación. Activa el permiso en tu teléfono o pega las coordenadas.'; pinta(); }); }
+    else if (a === 'vlista' || a === 'vmapa'){ vistaM = a === 'vmapa'; pinta(); if (vistaM && !yoG && conGps()) window.Mapa.donde().then(g => { yoG = g; pinta(); }); }
+    else if (a === 'rdia'){ rDia = b.dataset.d; pinta(); }
+    else if (a === 'abre'){ vistaM = false; filtro = 'todos'; q = b.dataset.n; pinta(); }
+    else if (a === 'quitac'){ p.ct = p.ct.filter(c => c.id !== b.dataset.id); toca(p); pinta(); }
+    else if (a === 'quitav'){ const z = p.vis.find(y => y.id === b.dataset.id); if (z){ z.x = 1; toca(p); } pinta(); }
+    else if (a === 'otro'){ nopa = ''; otro = otro === p.id ? '' : p.id; pinta(); const i = el.querySelector('[data-f=otro] input'); if (i){ i.focus(); i.select(); } }
+    else if (a === 'ver'){ abierto = abierto === p.id ? '' : p.id; pinta(); }
+    else if (a === 'anula'){ if (c0 !== b.dataset.id) confQ = b.dataset.id; else { const x = p.pagos.find(y => y.id === b.dataset.id); x.x = 1; toca(p); } pinta(); }
+    else if (a === 'quita'){ if (c0 !== p.id) confQ = p.id; else { p.x = 1; toca(p); } pinta(); }
+  });
+  document.addEventListener('input', ev => { if (el && ev.target.matches('[data-q]') && el.contains(ev.target)){ q = ev.target.value; const k = ev.target.selectionStart; pinta(); const i = el.querySelector('[data-q]'); if (i){ i.focus(); i.setSelectionRange(k, k); } } });
+  window.CalcCartera = { pinta(main){ main.innerHTML = '<div class="gc" id="gc"></div>'; el = document.getElementById('gc'); pinta(); },
+    desdeCalculo(c){ if (!c || !String(c.cliente || '').trim()) return 'Escribe el nombre del cliente para pasarlo a tu cartera.'; const p = nuevo({cliente:c.cliente.trim().slice(0, 60), pid:c.productId, cap:Number(c.capital) || 0, f:hoy(), seg:Number(c.seguro) || 0, sucursal:c.sucursal}); return p ? '' : 'Escribe un capital mayor a cero.'; },
+    borra(){ D = {p:[], c:{}, con:null}; idb(s => s.delete('d')); try { localStorage.removeItem(KEY); } catch(e){} } };
+  window.addEventListener('online', () => envia()); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') envia(); }); setInterval(() => envia(), 10*60*1000); setTimeout(() => envia(), 3000);
+  if (!D.p.length && !D.con) idb(s => s.get('d')).then(t => { try { const x = t && JSON.parse(t); if (x && Array.isArray(x.p) && (x.p.length || x.con) && !D.p.length && !D.con){ D = Object.assign(D, x); guarda(); porton(); pinta(); envia(); } } catch(e){} });
+  try { if (navigator.storage && navigator.storage.persist && D.p.length) navigator.storage.persist(); } catch(e){}
+})();
+</script>
 <script>
 // Buscador de actualizaciones: revisa version.json al abrir, cada 30 min, al volver a la app y al recuperar internet.
 (function(){
-  const N=15, BUILD='2026-12-13-7', EVERY=30*60*1000, MIN_GAP=60*1000;
+  const N=20, BUILD='2026-12-26-18', EVERY=30*60*1000, MIN_GAP=60*1000;
   window.CalcVersion = {n:N, build:BUILD};   // el control de versiones lo envía al administrador
   let last=0, busy=false, pending=null;
   const el=document.getElementById('appVer');
