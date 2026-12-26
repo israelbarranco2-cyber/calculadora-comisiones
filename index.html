@@ -339,6 +339,24 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
 .updbar button{font:inherit;font-weight:800;border:0;border-radius:10px;padding:8px 14px;cursor:pointer;background:var(--surface);color:var(--ink)}
 .updbar button.ghost{background:transparent;color:inherit;opacity:.8}
 .rs{display:grid;gap:10px}.rsrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(110px,150px);gap:10px;align-items:center;padding-top:8px;border-top:1px solid var(--line)}.rsrow small{color:var(--muted)}.rptable{border-collapse:collapse;width:100%;font-size:13px}.rptable th,.rptable td{padding:7px 9px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}.rptable th:first-child,.rptable td:first-child{text-align:left}
+/* Secciones desplegables (actualización 23): cerradas ocupan una línea; se recuerda cuáles dejaste abiertas */
+.secs-t{margin:28px 0 0;font:600 18px/1.3 var(--f-display)}
+.dsec{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);margin-top:10px;overflow:hidden}
+.dsec>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;padding:14px 46px 14px 16px;min-height:54px;position:relative}
+.dsec>summary::-webkit-details-marker{display:none}
+.dsec>summary::after{content:"";position:absolute;right:20px;top:50%;width:8px;height:8px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:translateY(-70%) rotate(45deg);transition:transform .15s}
+.dsec[open]>summary::after{transform:translateY(-25%) rotate(-135deg)}
+.dsec>summary:hover{background:var(--sunk)}
+.dsec[open]>summary{border-bottom:1px solid var(--line)}
+.dsec .dt{font-family:var(--f-display);font-weight:600;font-size:16px}
+.dsec .dr{color:var(--muted);font-size:13px}
+.dbody{display:grid;gap:12px;padding:14px 16px 16px;min-width:0}
+.dbody .dh{margin:0;color:var(--muted);font-size:14px}
+.dbody .lset{padding:0}
+.dbody .lplist{margin:0 -16px}
+.dbody .steps{margin:-14px -16px -16px}
+.pick{max-width:360px}
+.pickbar{margin-bottom:12px}.pickbar:empty{display:none}
 @media (prefers-reduced-motion: reduce){*{transition:none!important;scroll-behavior:auto!important}}
 </style>
 
@@ -976,7 +994,8 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
         <label class="field"><span>Tipo</span><select class="sel" id="newType">${typeOpts(T[0]?.id)}</select></label>
         <button class="btn primary" type="submit">Agregar</button>
       </form>
-      <div class="panel plist">${state.products.map(p => { const u = uses(p.id); return `
+      <div class="pickbar">${pickHTML('cpVer', 'Ver producto', state.products, verCp, 'Todos los productos')}</div>
+      <div class="panel plist">${state.products.filter(p => verCp === '*' || p.id === curDe(state.products, verCp)).map(p => { const u = uses(p.id); return `
         <div class="item">
           <input class="txt" id="pn-${p.id}" data-pname="${p.id}" value="${esc(p.name)}" maxlength="40" aria-label="Nombre del producto">
           <select class="sel" id="pt-${p.id}" data-ptype="${p.id}" aria-label="Tipo">${typeOpts(p.typeId)}</select>
@@ -1080,7 +1099,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
       </div>
       ${warns.map(w => `<div class="warn">${w}</div>`).join('')}
     </div>
-    <div class="panel steps">
+    ${dsec('pasos', 'El cálculo paso a paso', 'Interés ' + money.format(r.interes) + ' · IVA ' + money.format(r.iva), `<div class="steps">
       <div class="shead">Lo que debe el cliente</div>
       ${step(1, `Interés por ${k.one}`, perTxt, pct4(r.per))}
       ${step(2, 'Interés total', `${pct4(r.per)} × ${n} ${n === 1 ? k.one : k.many}`, pct4(r.tot))}
@@ -1092,7 +1111,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
       ${step(7, 'Pagos pendientes', r.pendN ? `${r.pendN} ${r.pendN === 1 ? 'periodo' : 'periodos'} × ${money.format(r.pendAmt)} del crédito actual` : 'Sin pagos pendientes por descontar', '−' + money.format(r.pend))}
       ${step(8, 'Seguro', '', '−' + money.format(r.seg))}
       ${step(9, 'Se le entrega', `${money.format(r.cap)} − ${money.format(r.pend)} − ${money.format(r.seg)}`, money.format(r.entrega), 'total')}
-    </div>`;
+    </div>`)}`;
   }
 
   function savedHTML(){
@@ -1140,52 +1159,55 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
         <aside class="lout" id="loanOut">${loanOutHTML(calcLoan())}</aside>
       </div>
 
-      <div class="sec-head" style="margin-top:28px"><div><h2>Productos de préstamo</h2><p>Cada producto tiene su tipo (diario, semanal, quincenal o mensual), su plazo, y su % de interés mensual. Los cambios se guardan solos.</p></div></div>
-      <div class="panel lplist">
-        <div class="lprow lphead"><span>Producto</span><span>Tipo</span><span style="text-align:right">Plazo</span><span style="text-align:right">% mensual</span><span></span></div>
-        ${L.products.map(p => `<div class="lprow">
-          <label class="field a-n"><span class="mlbl">Producto</span><input class="txt" id="lpn-${p.id}" data-lp="${p.id}|name" value="${esc(p.name)}" maxlength="30" aria-label="Nombre del producto"></label>
-          <label class="field a-k"><span class="mlbl">Tipo</span><select class="sel" data-lp="${p.id}|kind" aria-label="Tipo">${kindOpts(p.kind)}</select></label>
-          <label class="field a-t"><span class="mlbl">Plazo (${kindOf(p).many})</span><input class="num" data-lp="${p.id}|n" inputmode="numeric" value="${Number(p.n) || 1}" aria-label="Plazo"></label>
-          <label class="field a-r"><span class="mlbl">% mensual</span><div class="pctin"><input class="num" data-lp="${p.id}|rate" inputmode="decimal" value="${Number(p.rate) || 0}" aria-label="% de interés mensual"></div></label>
-          <span class="a-x">${confirmKey === 'lp:'+p.id
-            ? `<span class="confirm"><button class="btn small danger solid" data-dellp="${p.id}">Borrar</button><button class="btn small" data-act="noconfirm">No</button></span>`
-            : `<button class="btn small danger" data-asklp="${p.id}">Borrar</button>`}</span>
-        </div>`).join('')}
-        <div class="lpadd"><button class="btn small ghost" data-act="addlp">+ Agregar producto</button></div>
-      </div>
-
-      <div class="sec-head" style="margin-top:28px"><div><h2>Tasas por sucursal</h2><p>Cada sucursal puede tener su propio % mensual por producto. Si lo dejas vacío, se usa la tasa del producto.</p></div></div>
-      <div class="panel rs">
-        <label class="field"><span>Sucursal</span><select class="sel" id="rsSuc">${L.sucursales.map(x => `<option value="${x.id}" ${x.id===(rsSel||L.sucursales[0]?.id)?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>
-        <div id="rsRows">${rsRowsHTML()}</div>
-      </div>
-
-      <div class="sec-head" style="margin-top:28px"><div><h2>Sucursales</h2><p>Tienes ${L.sucursales.length}. Toca un nombre para cambiarlo; también puedes agregar más o borrar.</p></div></div>
-      <div class="panel rs">
-        ${L.sucursales.map(x => `<div class="rsrow"><label class="field"><span class="mlbl">Sucursal</span><input class="txt" id="lsn-${x.id}" data-lsn="${x.id}" value="${esc(x.name)}" maxlength="30" aria-label="Nombre de la sucursal"></label>${confirmKey === 'sc:'+x.id ? `<span class="confirm"><button class="btn small danger solid" data-delsuc="${x.id}">Borrar</button><button class="btn small" data-act="noconfirm">No</button></span>` : `<button class="btn small danger" data-asksuc="${x.id}">Borrar</button>`}</div>`).join('')}
-        <div class="lpadd"><button class="btn small ghost" data-act="addsuc">+ Agregar sucursal</button></div>
-      </div>
-
-      <div class="sec-head" style="margin-top:28px"><div><h2>Informe mensual por sucursal</h2><p>Resume los cálculos guardados en este equipo durante el mes elegido.</p></div></div>
-      <div class="panel rs">
-        <label class="field"><span>Mes</span><input class="txt" type="month" id="rpMes" value="${rpMes}"></label>
-        <div id="rpOut">${informeHTML()}</div>
-        <div class="tools"><button class="btn" data-act="copyrep">Copiar informe</button><span class="bkmsg" id="lcMsg2"></span></div>
-      </div>
-
-      <div class="sec-head" style="margin-top:28px"><div><h2>Ajustes del cálculo</h2><p>Cómo se convierte el % mensual al periodo del producto.</p></div></div>
-      <div class="panel lset">
-        <label class="field"><span>IVA</span><div class="pctin"><input class="num" data-ls="iva" inputmode="decimal" value="${Number(s.iva) || 0}"></div></label>
-        <label class="field"><span>Semanas por mes</span><input class="num" data-ls="semanasMes" inputmode="decimal" value="${Number(s.semanasMes) || 4}"><small>Semanales: % ÷ esto</small></label>
-        <label class="field"><span>Días por mes</span><input class="num" data-ls="diasMes" inputmode="decimal" value="${Number(s.diasMes) || 30}"><small>Diarios: % ÷ esto</small></label>
-        <label class="field"><span>Quincenas por mes</span><input class="num" data-ls="quincenasMes" inputmode="decimal" value="${Number(s.quincenasMes) || 2}"><small>Quincenales: % ÷ esto</small></label>
-        <label class="field"><span>Máx. pagos pendientes</span><input class="num" data-ls="maxPend" inputmode="numeric" value="${Number(s.maxPend) || 0}"></label>
-        <label class="field"><span>Seguro: % desde el capital</span><div class="money"><input data-ls="seguroLimite" inputmode="decimal" value="${Number(s.seguroLimite) || 0}"></div><small>Antes de este capital, seguro fijo</small></label>
-        <label class="field"><span>Seguro fijo</span><div class="money"><input data-ls="seguroFijo" inputmode="decimal" value="${Number(s.seguroFijo) || 0}"></div><small>Capital menor al límite</small></label>
-        <label class="field"><span>Seguro % del capital</span><div class="pctin"><input class="num" data-ls="seguroPct" inputmode="decimal" value="${Number(s.seguroPct) || 0}"></div><small>Capital igual o mayor al límite</small></label>
-      </div>
-      <p class="hint">Mensuales: el % se cobra completo cada mes.</p>`;
+      <h3 class="secs-t">Catálogo y ajustes</h3>
+      ${dsec('lp', 'Productos de préstamo', L.products.length + (L.products.length === 1 ? ' producto' : ' productos'), `
+        <p class="dh">Cada producto tiene su tipo (diario, semanal, quincenal o mensual), su plazo y su % de interés mensual. Los cambios se guardan solos.</p>
+        ${pickHTML('lpVer', 'Ver producto', L.products, verLp, 'Todos los productos')}
+        <div class="lplist">
+          <div class="lprow lphead"><span>Producto</span><span>Tipo</span><span style="text-align:right">Plazo</span><span style="text-align:right">% mensual</span><span></span></div>
+          ${L.products.filter(p => verLp === '*' || p.id === curDe(L.products, verLp)).map(p => `<div class="lprow">
+            <label class="field a-n"><span class="mlbl">Producto</span><input class="txt" id="lpn-${p.id}" data-lp="${p.id}|name" value="${esc(p.name)}" maxlength="30" aria-label="Nombre del producto"></label>
+            <label class="field a-k"><span class="mlbl">Tipo</span><select class="sel" data-lp="${p.id}|kind" aria-label="Tipo">${kindOpts(p.kind)}</select></label>
+            <label class="field a-t"><span class="mlbl">Plazo (${kindOf(p).many})</span><input class="num" data-lp="${p.id}|n" inputmode="numeric" value="${Number(p.n) || 1}" aria-label="Plazo"></label>
+            <label class="field a-r"><span class="mlbl">% mensual</span><div class="pctin"><input class="num" data-lp="${p.id}|rate" inputmode="decimal" value="${Number(p.rate) || 0}" aria-label="% de interés mensual"></div></label>
+            <span class="a-x">${confirmKey === 'lp:'+p.id
+              ? `<span class="confirm"><button class="btn small danger solid" data-dellp="${p.id}">Borrar</button><button class="btn small" data-act="noconfirm">No</button></span>`
+              : `<button class="btn small danger" data-asklp="${p.id}">Borrar</button>`}</span>
+          </div>`).join('')}
+        </div>
+        <div><button class="btn small ghost" data-act="addlp">+ Agregar producto</button></div>`)}
+      ${dsec('rs', 'Tasas por sucursal', tasasPropias(), `
+        <p class="dh">Cada sucursal puede tener su propio % mensual por producto. Si lo dejas vacío, se usa la tasa del producto.</p>
+        <div class="rs">
+          <label class="field pick"><span>Sucursal</span><select class="sel" id="rsSuc">${L.sucursales.map(x => `<option value="${x.id}" ${x.id===(rsSel||L.sucursales[0]?.id)?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>
+          <div id="rsRows">${rsRowsHTML()}</div>
+        </div>`)}
+      ${dsec('sc', 'Sucursales', L.sucursales.length + (L.sucursales.length === 1 ? ' sucursal' : ' sucursales'), `
+        <p class="dh">Toca un nombre para cambiarlo; también puedes agregar más o borrar.</p>
+        ${pickHTML('scVer', 'Ver sucursal', L.sucursales, verSuc, 'Todas las sucursales')}
+        <div class="rs">
+          ${L.sucursales.filter(x => verSuc === '*' || x.id === curDe(L.sucursales, verSuc)).map(x => `<div class="rsrow"><label class="field"><span class="mlbl">Sucursal</span><input class="txt" id="lsn-${x.id}" data-lsn="${x.id}" value="${esc(x.name)}" maxlength="30" aria-label="Nombre de la sucursal"></label>${confirmKey === 'sc:'+x.id ? `<span class="confirm"><button class="btn small danger solid" data-delsuc="${x.id}">Borrar</button><button class="btn small" data-act="noconfirm">No</button></span>` : `<button class="btn small danger" data-asksuc="${x.id}">Borrar</button>`}</div>`).join('')}
+        </div>
+        <div><button class="btn small ghost" data-act="addsuc">+ Agregar sucursal</button></div>`)}
+      ${dsec('rp', 'Informe mensual por sucursal', 'Cálculos guardados del mes', `
+        <p class="dh">Resume los cálculos guardados en este equipo durante el mes elegido.</p>
+        <div class="rs">
+          <label class="field pick"><span>Mes</span><input class="txt" type="month" id="rpMes" value="${rpMes}"></label>
+          <div id="rpOut">${informeHTML()}</div>
+          <div class="tools"><button class="btn" data-act="copyrep">Copiar informe</button><span class="bkmsg" id="lcMsg2"></span></div>
+        </div>`)}
+      ${dsec('aj', 'Ajustes del cálculo', 'IVA, periodos y seguro', `
+        <p class="dh">Cómo se convierte el % mensual al periodo del producto. Mensuales: el % se cobra completo cada mes.</p>
+        <div class="lset">
+          <label class="field"><span>IVA</span><div class="pctin"><input class="num" data-ls="iva" inputmode="decimal" value="${Number(s.iva) || 0}"></div></label>
+          <label class="field"><span>Semanas por mes</span><input class="num" data-ls="semanasMes" inputmode="decimal" value="${Number(s.semanasMes) || 4}"><small>Semanales: % ÷ esto</small></label>
+          <label class="field"><span>Días por mes</span><input class="num" data-ls="diasMes" inputmode="decimal" value="${Number(s.diasMes) || 30}"><small>Diarios: % ÷ esto</small></label>
+          <label class="field"><span>Quincenas por mes</span><input class="num" data-ls="quincenasMes" inputmode="decimal" value="${Number(s.quincenasMes) || 2}"><small>Quincenales: % ÷ esto</small></label>
+          <label class="field"><span>Máx. pagos pendientes</span><input class="num" data-ls="maxPend" inputmode="numeric" value="${Number(s.maxPend) || 0}"></label>
+          <label class="field"><span>Seguro: % desde el capital</span><div class="money"><input data-ls="seguroLimite" inputmode="decimal" value="${Number(s.seguroLimite) || 0}"></div><small>Antes de este capital, seguro fijo</small></label>
+          <label class="field"><span>Seguro fijo</span><div class="money"><input data-ls="seguroFijo" inputmode="decimal" value="${Number(s.seguroFijo) || 0}"></div><small>Capital menor al límite</small></label>
+          <label class="field"><span>Seguro % del capital</span><div class="pctin"><input class="num" data-ls="seguroPct" inputmode="decimal" value="${Number(s.seguroPct) || 0}"></div><small>Capital igual o mayor al límite</small></label>
+        </div>`)}`;
   }
   // Filas de «Tasas por sucursal»: nombre y tasa base de cada producto, y la tasa propia de la sucursal elegida
   function rsRowsHTML(){
@@ -1193,6 +1215,15 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     return !sid ? '<p class="hint">Agrega una sucursal abajo.</p>' : L.products.map(p => { const v = L.tasasSuc[sid] && L.tasasSuc[sid][p.id]; return `<div class="rsrow"><span><b>${esc(p.name)}</b><small> tasa base ${pct4(p.rate)}</small></span><div class="pctin"><input class="num" data-lr="${sid}|${p.id}" inputmode="decimal" placeholder="${Number(p.rate) || 0}" value="${v === undefined || v === null ? '' : v}" aria-label="% mensual de ${esc(p.name)}"></div></div>`; }).join('');
   }
   let rsSel = '', rpMes = (() => { const n = new Date(); return n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0'); })();
+  // Secciones desplegables (actualización 23): cuáles están abiertas y qué producto o sucursal se ve ('*' = todos)
+  let verLp = '', verSuc = '', verCp = '', abiertos = new Set();
+  try { const g = localStorage.getItem('com_abiertos'), a = g === null ? (matchMedia('(min-width:1081px)').matches ? ['pasos'] : []) : JSON.parse(g); if (Array.isArray(a)) abiertos = new Set(a); } catch(e){}   // en computadora el paso a paso empieza abierto
+  const guardaAbiertos = () => { try { localStorage.setItem('com_abiertos', JSON.stringify([...abiertos])); } catch(e){} };
+  const abrirSec = id => { abiertos.add(id); guardaAbiertos(); };
+  const curDe = (L, v) => v && v !== '*' && L.some(x => x.id === v) ? v : (L[0] ? L[0].id : '');
+  const dsec = (id, t, r, cuerpo) => `<details class="dsec" data-sec="${id}"${abiertos.has(id) ? ' open' : ''}><summary><span class="dt">${t}</span><span class="dr">${esc(r)}</span></summary><div class="dbody">${cuerpo}</div></details>`;
+  const pickHTML = (id, t, L, v, todos) => L.length < 2 ? '' : `<label class="field pick"><span>${t}</span><select class="sel" id="${id}">${L.map(x => `<option value="${x.id}"${v !== '*' && x.id === curDe(L, v) ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}<option value="*"${v === '*' ? ' selected' : ''}>${todos} (${L.length})</option></select></label>`;
+  const tasasPropias = () => { const n = Object.values(state.loan.tasasSuc || {}).filter(o => o && Object.values(o).some(v => v !== null && v !== '' && isFinite(v))).length; return n ? n + (n === 1 ? ' sucursal con tasa propia' : ' sucursales con tasa propia') : 'Todas usan la tasa del producto'; };
 
   // Informe mensual: se arma con los cálculos guardados en este equipo
   function informeDatos(){
@@ -1228,11 +1259,11 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     const h = $('#lcPnHint'); if (h) h.textContent = `Periodos del crédito actual, máximo ${state.loan.settings.maxPend}`;
     const m = $('#lcMsg'); if (m) m.textContent = '';
   }
-  function refreshProdOpts(){ const s = $('#lcProd'); if (s) s.innerHTML = loanProdOpts(state.loan.calc.productId); }
+  function refreshProdOpts(){ const s = $('#lcProd'); if (s) s.innerHTML = loanProdOpts(state.loan.calc.productId); const v = $('#lpVer'); if (v) [...v.options].forEach(op => { const p = LP(op.value); if (p) op.textContent = p.name.trim() || 'Producto'; }); }
   // El nombre de una sucursal se ve en tres lugares de Préstamos: las dos listas «Sucursal» (calculadora y tasas), el resultado
   // («tasa de …») y el informe mensual. Se cambian en su lugar, sin redibujar la pantalla, para no sacar el cursor del campo.
   function refreshSucNames(){
-    ['#lcSuc', '#rsSuc'].forEach(sel => { const s = $(sel); if (!s) return;
+    ['#lcSuc', '#rsSuc', '#scVer'].forEach(sel => { const s = $(sel); if (!s) return;
       [...s.options].forEach(op => { const x = state.loan.sucursales.find(z => z.id === op.value); if (x) op.textContent = x.name.trim() || 'Sucursal'; }); });
     const o = $('#loanOut'); if (o) o.innerHTML = loanOutHTML(calcLoan());
     const rp = $('#rpOut'); if (rp) rp.innerHTML = informeHTML();
@@ -1249,7 +1280,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     else if (d.lname){ state.levels.find(l => l.id === d.lname).name = el.value; save(); }
     else if (d.lmin){ state.levels.find(l => l.id === d.lmin).min = Math.max(0, Math.floor(parseAmt(el.value))); updateHeader(); save(); }
     else if (d.tname){ state.types.find(t => t.id === d.tname).name = el.value; save(); }
-    else if (d.pname){ state.products.find(p => p.id === d.pname).name = el.value; save(); }
+    else if (d.pname){ state.products.find(p => p.id === d.pname).name = el.value; const o = $('#cpVer'); if (o) [...o.options].forEach(op => { if (op.value === d.pname) op.textContent = el.value.trim() || 'Producto'; }); save(); }
     else if (d.lc && el.tagName !== 'SELECT'){
       const c = state.loan.calc, f = d.lc;
       if (f === 'cliente') c.cliente = el.value;
@@ -1286,6 +1317,9 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     else if (d.lmin){ renderTabla(); }
     else if (d.lc === 'sucursal'){ state.loan.calc.sucursal = el.value; refreshLoan(); save(); }
     else if (el.id === 'rsSuc'){ rsSel = el.value; renderPrestamos(); }
+    else if (el.id === 'lpVer'){ verLp = el.value; renderPrestamos(); }
+    else if (el.id === 'scVer'){ verSuc = el.value; renderPrestamos(); }
+    else if (el.id === 'cpVer'){ verCp = el.value; renderProductos(); }
     else if (el.id === 'rpMes'){ rpMes = el.value || rpMes; const rp = $('#rpOut'); if (rp) rp.innerHTML = informeHTML(); }
     else if (d.lc === 'productId'){
       const c = state.loan.calc, p = LP(el.value); c.productId = el.value;
@@ -1314,12 +1348,13 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
       if (all[i+1]) all[i+1].focus(); else e.target.blur();
     }
   });
+  main.addEventListener('toggle', e => { const t = e.target; if (!t.matches || !t.matches('details[data-sec]')) return; if (t.open) abiertos.add(t.dataset.sec); else abiertos.delete(t.dataset.sec); guardaAbiertos(); }, true);
   main.addEventListener('submit', e => {
     if (e.target.id !== 'addForm') return;
     e.preventDefault();
     const name = $('#newName').value.trim(); if (!name) return;
     const typeId = $('#newType').value;
-    state.products.push({id: uid(), name, typeId});
+    const np = {id: uid(), name, typeId}; state.products.push(np); if (verCp !== '*') verCp = np.id;
     save(); renderProductos(); $('#newType').value = typeId; $('#newName').focus();
   });
   main.addEventListener('click', e => {
@@ -1382,10 +1417,10 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     }
     else if (d.act === 'addlp'){
       const p = {id: uid(), name: 'Nuevo', kind: 'semanal', n: 12, rate: 18};
-      state.loan.products.push(p); save(); renderPrestamos();
+      state.loan.products.push(p); if (verLp !== '*') verLp = p.id; abrirSec('lp'); save(); renderPrestamos();
       const n = document.getElementById('lpn-'+p.id); if (n){ n.focus(); n.select(); }
     }
-    else if (d.act === 'addsuc'){ const x = {id: uid(), name: 'Nueva sucursal'}; state.loan.sucursales.push(x); save(); renderPrestamos(); const n = document.getElementById('lsn-'+x.id); if (n){ n.focus(); n.select(); } }
+    else if (d.act === 'addsuc'){ const x = {id: uid(), name: 'Nueva sucursal'}; state.loan.sucursales.push(x); if (verSuc !== '*') verSuc = x.id; abrirSec('sc'); save(); renderPrestamos(); const n = document.getElementById('lsn-'+x.id); if (n){ n.focus(); n.select(); } }
     else if (d.asksuc){ confirmKey = 'sc:'+d.asksuc; renderPrestamos(); }
     else if (d.delsuc){
       const L = state.loan; L.sucursales = L.sucursales.filter(x => x.id !== d.delsuc); delete L.tasasSuc[d.delsuc]; confirmKey = null;
@@ -2206,7 +2241,7 @@ window.Registro = function(o){   // o: {key, pre, pide, codigo, jefe, activa(r, 
 <script>
 // Buscador de actualizaciones: revisa version.json al abrir, cada 30 min, al volver a la app y al recuperar internet.
 (function(){
-  const N=22, BUILD='2026-12-26-22', EVERY=30*60*1000, MIN_GAP=60*1000;
+  const N=23, BUILD='2026-12-26-23', EVERY=30*60*1000, MIN_GAP=60*1000;
   window.CalcVersion = {n:N, build:BUILD};   // el control de versiones lo envía al administrador
   let last=0, busy=false, pending=null;
   const el=document.getElementById('appVer');
