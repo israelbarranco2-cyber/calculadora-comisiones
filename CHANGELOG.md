@@ -25,6 +25,7 @@ El número y el código se ven al final de la app y en `version.json`.
 | 18 | 1.16 | 2026-12-26-12 | 2026-12-26 | con la 20 | Privacidad: la aplicación puede quedar solo para personal autorizado (con clave del gerente), respeta lo que cada quien puede ver y borra los datos de clientes del equipo cuando termina el acceso. |
 | 19 | 1.17 | 2026-12-26-15 | 2026-12-26 | con la 20 | Mi cartera: conteo de clientes, al corriente, con atraso y visitas del día; registro de no pago con motivo y promesa; mensajes semiautomáticos por WhatsApp según los días de atraso (días 1 a 3 al cliente; desde el 4 a su aval, o a su referencia sin mencionar la deuda); puntualidad y clientes listos para renovar. |
 | 20 | 1.18 | 2026-12-26-18 | 2026-12-26 | con la 20 | Registro del gestor con doble confirmación (autoriza su gerente y confirma con un código), asistencia de entrada y salida, tiempo real de uso sin contar los minutos sin actividad, ubicación durante la jornada, mapa de clientes y ruta por día de pago. |
+| 21 | 1.19 | 2026-12-26-21 | 2026-12-26 | pendiente | Sucursal cerrada: sus créditos pasan a cobro por mensaje; al liquidar, el cliente recibe una encuesta breve de renovación y el crédito nuevo se entrega por transferencia. La sucursal 11 se llama San Luis: los equipos que la tenían como «Sucursal 11» la ven con su nombre, sin perder tasas ni cálculos. |
 
 ## Cómo registrar una actualización nueva
 1. Subir `n` y `build` en `version.json` y la constante `N`/`BUILD` en `index.html`.
