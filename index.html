@@ -21,6 +21,8 @@
 <link rel="apple-touch-icon" href="icon-512.png">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <style>body{margin:0}</style>
+<script>try{if(localStorage.getItem('pin_cfg')&&window.crypto&&crypto.subtle){document.documentElement.classList.add('pin-on');setTimeout(function(){if(!document.getElementById('pinLock'))document.documentElement.classList.remove('pin-on')},5000)}}catch(e){}</script>
+<style>html.pin-on body>*:not(#pinLock){visibility:hidden!important}</style>
 </head>
 <body>
 <title>Comisiones y Préstamos</title>
@@ -839,7 +841,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     updateHeader(); pintaSub();
     if (!loaded){ main.innerHTML = '<div class="emptystate"><p>Cargando tus datos…</p></div>'; return; }
     if (!state){ renderEmpty(); return; }
-    if (view === 'hoy' || view === 'cartera' || view === 'cierre') { if (window.CalcCartera) window.CalcCartera.pinta(main, view); else setTimeout(render, 0); }
+    if (view === 'hoy' || view === 'cartera' || view === 'cierre') { if (window.CalcCartera){ window.CalcCartera.pinta(main, view); if (window.CalcPin) window.CalcPin.aviso(main, view); } else setTimeout(render, 0); }
     else if (view === 'calcular') { if (subDe('calcular') === 'comision') renderGestores(); else renderPrestamos(); }
     else if (subDe('mas') === 'tabla') renderTabla();
     else renderProductos();
@@ -1008,7 +1010,9 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
       <div class="panel backup">
         <div class="tools"><button class="btn" data-act="export">Copiar mis datos</button><button class="btn" data-act="showimport">Pegar un respaldo</button></div>
         <div id="bkArea"></div>
-      </div>`;
+      </div>
+      <div id="pinAjuste"></div>`;
+    if (window.CalcPin) window.CalcPin.pinta($('#pinAjuste'));
   }
   function showExport(){
     const area = $('#bkArea'); if (!area) return;
@@ -1541,6 +1545,9 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
   // Modo autónomo: todo se guarda en este equipo (localStorage). Los interruptores salen de version.json (tu GitHub), sin servidores de terceros.
   const lu = () => LS.get('tel_u'), su = u => LS.set('tel_u', u);
   const nuevoToken = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2,'0')).join('');
+  // Llave de este teléfono (actualización 24): se crea una vez, va en cada aviso al administrador y nunca se muestra.
+  // Con ella el servidor sabe que el aviso viene de este teléfono y no de alguien que solo conoce el número.
+  const llave = () => { let k = LS.get('tel_k'); if (!/^[0-9a-f]{32}$/.test(String(k || ''))){ k = nuevoToken(); LS.set('tel_k', k); } return k; };
   const local0 = async p => {
     const now = Date.now(), u = lu(), C = LS.get('tel_cfg') || {}, cel = cel10(p.cel);
     if (p.a === 'config'){
@@ -1590,7 +1597,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     const guardado = LS.get('tel_est');
     try {
       const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 6000);
-      const r = await fetch(REPORTE_URL + '?' + new URLSearchParams({a:'estado', cel}), {cache:'no-store', signal:ctl.signal});
+      const r = await fetch(REPORTE_URL + '?' + new URLSearchParams({a:'estado', cel, k:llave()}), {cache:'no-store', signal:ctl.signal});
       clearTimeout(t);
       const j = await r.json();
       if (j && j.ok){ const e = {cel, estado:j.estado || 'activo', pro:!!j.pro, hasta:Number(j.hasta) || 0, solicitud:!!j.solicitud, t:Date.now()}; LS.set('tel_est', e); return e; }
@@ -1608,7 +1615,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     try {
       let q = LS.get('tel_q') || [];
       while (q.length){
-        try { await fetch(REPORTE_URL + '?' + new URLSearchParams(Object.assign({a:'reportar', app:APP}, verApp(), q[0])), {mode:'no-cors', cache:'no-store'}); }
+        try { await fetch(REPORTE_URL + '?' + new URLSearchParams(Object.assign({a:'reportar', app:APP}, verApp(), q[0], {k:llave()})), {mode:'no-cors', cache:'no-store'}); }
         catch(e){ break; }
         q = (LS.get('tel_q') || []).slice(1); LS.set('tel_q', q);
       }
@@ -1763,7 +1770,7 @@ table.matrix{border-collapse:separate;border-spacing:0;width:100%;min-width:760p
     if (a==='avisoVolver') return pantRegistro(titulo());
     if (a==='avisoOk'){ reg.av = true; return pantRegistro(titulo()); }
     if (a==='reabrir') return iniciar();
-    if (a==='borrarDatos'){ ['tel_u','tel_s','tel_conf','tel_log','tel_ev','tel_q','tel_est','tel_sol'].forEach(k => LS.del(k)); if (window.CalcCartera) window.CalcCartera.borra(); sess = null; return show('<h2>Listo</h2><p>Tus datos se borraron de este equipo.</p>'); }
+    if (a==='borrarDatos'){ ['tel_u','tel_s','tel_conf','tel_log','tel_ev','tel_q','tel_est','tel_sol','tel_k','pin_cfg','pin_fallos','pin_aviso'].forEach(k => LS.del(k)); if (window.CalcCartera) window.CalcCartera.borra(); sess = null; return show('<h2>Listo</h2><p>Tus datos se borraron de este equipo.</p>'); }
     if (a==='siNum'){ LS.set('tel_conf', Date.now()); return abrir(); }
     if (a==='noNum'){ reg = {nombre:sess.nombre, cel:'', av:false, c1:false, c2:false}; modo='actualizar'; msg=''; return pantRegistro('Actualiza tus datos'); }
     if (a==='otro'){ modo = sess ? 'actualizar' : 'registro'; reg.av=false; reg.c1=false; reg.c2=false; msg=''; return pantRegistro(titulo()); }
@@ -1879,6 +1886,209 @@ window.Mapa = (function(){
   setInterval(late, 15000); toque();
   window.Uso = { get ubica(){ return ub; }, set ubica(v){ ub = !!v; pide(); },
     lote: () => { late(); return S.filter(s => !s.e).slice(0, 50).map(s => ({id:s.id, i:s.i, f:s.f, s:Math.round(s.s), m:s.m, g:s.g})); }, listo: (ids, foto) => { S.forEach(s => { const x = foto.find(y => y.id === s.id); if (ids.includes(s.id) && x && x.f === s.f && !!x.g === !!s.g) s.e = 1; }); S = S.filter(s => !s.e || s === a || Date.now() - s.i < 7*864e5); guarda(); }, hoy: () => { const d = new Date().toDateString(); return Math.round(S.filter(s => new Date(s.i).toDateString() === d).reduce((t, s) => t + s.s, 0)); }, borra: () => { S = []; a = null; guarda(); } };
+})();
+</script>
+<script>
+// Candado con PIN (actualización 24). La app pide un PIN al abrirla y después de unos minutos sin usarla, para proteger la
+// cartera si el teléfono se presta o se pierde. El PIN no se guarda: solo su huella (PBKDF2 con sal), en este equipo.
+// Si se olvida, se quita con el código de recuperación que se anota al ponerlo; sin el código, solo borrando los datos de la app.
+(function(){
+  const K = 'pin_cfg', KF = 'pin_fallos', KA = 'pin_aviso', MINS = [0, 1, 5, 15];
+  const G = k => { try { return JSON.parse(localStorage.getItem(k)); } catch(e){ return null; } }, P = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} }, Q = k => { try { localStorage.removeItem(k); } catch(e){} };
+  const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const puede = !!(window.crypto && crypto.subtle && window.TextEncoder);
+  const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+  const azar = n => hex(crypto.getRandomValues(new Uint8Array(n)));
+  async function huella(txt, sal){
+    const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(txt), 'PBKDF2', false, ['deriveBits']);
+    return hex(await crypto.subtle.deriveBits({name:'PBKDF2', hash:'SHA-256', salt:new TextEncoder().encode(sal), iterations:120000}, k, 256));
+  }
+  const ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';   // sin letras que se confunden (I, L, O, 0, 1)
+  const nuevoCodigo = () => { let s = ''; crypto.getRandomValues(new Uint8Array(12)).forEach(x => { s += ABC[x % ABC.length]; }); return s.slice(0, 4) + '-' + s.slice(4, 8) + '-' + s.slice(8); };
+  const normCod = t => String(t || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  let cfg = G(K);
+  const activo = () => !!(puede && cfg && cfg.h && cfg.s);
+  const minutos = () => MINS.includes(Number(cfg && cfg.min)) ? Number(cfg.min) : 5;
+  const espera = () => { const f = G(KF) || {}; return Math.max(0, Number(f.hasta || 0) - Date.now()); };
+  function fallo(){ const f = G(KF) || {n:0, hasta:0}; f.n = Number(f.n || 0) + 1; if (f.n >= 5) f.hasta = Date.now() + Math.min(15*60000, 30000 * Math.pow(2, f.n - 5)); P(KF, f); }
+  const seg = ms => ms >= 60000 ? Math.ceil(ms / 60000) + ' min' : Math.ceil(ms / 1000) + ' s';
+  function quitar(){ cfg = null; Q(K); Q(KF); document.documentElement.classList.remove('pin-on'); }
+
+  const css = document.createElement('style');
+  css.textContent = '#pinLock{position:fixed;inset:0;z-index:300;background:var(--navy,#0F2A3D);color:#fff;overflow:auto;display:flex;align-items:center;justify-content:center;padding:max(20px,env(safe-area-inset-top,0px)) 20px max(24px,env(safe-area-inset-bottom,0px))}'
+    + '#pinLock[hidden]{display:none}#pinLock .pl{width:100%;max-width:340px;display:grid;gap:14px;text-align:center}'
+    + '#pinLock .mk{width:52px;height:52px;margin:0 auto 4px;border-radius:14px;display:grid;place-items:center;font:700 24px var(--f-display,inherit);background:rgba(255,255,255,.12)}'
+    + '#pinLock h2{margin:0;font:600 22px/1.25 var(--f-display,inherit)}#pinLock p{margin:0;color:rgba(255,255,255,.8);font-size:14px;line-height:1.45}'
+    + '#pinLock input{width:100%;box-sizing:border-box;font:600 26px/1.2 var(--f-body,inherit);letter-spacing:.35em;text-align:center;padding:12px;border-radius:12px;border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.08);color:#fff}'
+    + '#pinLock input.cod{letter-spacing:.1em;font-size:20px;text-transform:uppercase}#pinLock input::placeholder{color:rgba(255,255,255,.45);letter-spacing:.05em}#pinLock input:focus{outline:2px solid #fff;outline-offset:2px}'
+    + '#pinLock .er{color:#FFC9BF;font-weight:600;min-height:1.3em}'
+    + '#pinLock button{font:600 16px var(--f-body,inherit);border-radius:12px;padding:13px 16px;border:1px solid rgba(255,255,255,.35);background:transparent;color:#fff;cursor:pointer}'
+    + '#pinLock button.p{background:#fff;color:var(--navy,#0F2A3D);border-color:#fff}#pinLock button.x{background:var(--crit,#B42318);border-color:var(--crit,#B42318)}'
+    + '#pinLock button.l{border:0;padding:6px;font-weight:500;text-decoration:underline;color:rgba(255,255,255,.85)}#pinLock button:disabled{opacity:.55;cursor:default}'
+    + '.pinbox{display:grid;gap:12px;padding:16px 18px}.pinbox p{margin:0}.pinbox .row2{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;max-width:480px}.pinbox .tools{display:flex;flex-wrap:wrap;gap:8px}'
+    + '.pinbox .cod{font:700 24px/1.2 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.08em;padding:12px 14px;border:1px dashed var(--line);border-radius:12px;background:var(--sunk);text-align:center;user-select:all}'
+    + '.pinbox .pe{color:var(--crit-fg,#8F1D14);font-weight:600}.pinbox .pm{color:var(--ok-fg,#24594F);font-weight:600}.pinbox .pc{display:flex;gap:10px;align-items:center}'
+    + '.pinbox .pst{display:inline-block;padding:2px 10px;margin-right:6px;border-radius:999px;font-size:13px;font-weight:600;background:var(--sunk);color:var(--muted)}.pinbox .pst.on{background:var(--ok-bg,#E3F1EC);color:var(--ok-fg,#24594F)}'
+    + '.pinban .tools{display:flex;gap:8px;flex-wrap:wrap}';
+  document.head.appendChild(css);
+  const L = document.createElement('div'); L.id = 'pinLock'; L.hidden = true;
+  L.setAttribute('role', 'dialog'); L.setAttribute('aria-modal', 'true'); L.setAttribute('aria-labelledby', 'plT');
+  document.body.appendChild(L);
+
+  // ---------- Pantalla de bloqueo ----------
+  let cerrado = false, ult = Date.now(), pant = 'pin', msg = '', ocupado = false;
+  function pintaLock(){
+    const w = pant === 'borrar' ? 0 : espera(), er = '<p class="er" role="alert">' + esc(w ? 'Demasiados intentos. Espera ' + seg(w) + '.' : msg) + '</p>';
+    let h = '<div class="pl"><div class="mk" aria-hidden="true">%</div>';
+    if (pant === 'pin') h += '<h2 id="plT">Escribe tu PIN</h2><p>La app está bloqueada para proteger tu cartera.</p>'
+      + '<input id="plIn" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="6" aria-label="PIN"' + (w ? ' disabled' : '') + '>' + er
+      + '<button class="p" data-pl="abrir"' + (w || ocupado ? ' disabled' : '') + '>' + (ocupado ? 'Revisando…' : 'Entrar') + '</button><button class="l" data-pl="olvide">¿Olvidaste tu PIN?</button>';
+    else if (pant === 'codigo') h += '<h2 id="plT">Código de recuperación</h2><p>Es el código de 12 letras y números que anotaste al poner el PIN. Con él se quita el PIN sin perder tus datos.</p>'
+      + '<input id="plIn" class="cod" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="16" placeholder="XXXX-XXXX-XXXX" aria-label="Código de recuperación"' + (w ? ' disabled' : '') + '>' + er
+      + '<button class="p" data-pl="recuperar"' + (w || ocupado ? ' disabled' : '') + '>' + (ocupado ? 'Revisando…' : 'Quitar el PIN') + '</button><button data-pl="sincodigo">No tengo el código</button><button class="l" data-pl="volver">Volver</button>';
+    else h += '<h2 id="plT">Borrar los datos de la app</h2><p>Sin el PIN ni el código, la única forma de volver a usar la app en este teléfono es borrar sus datos: tu cartera, tus cálculos y tu registro. No se puede deshacer.</p>'
+      + '<input id="plIn" class="cod" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="10" placeholder="Escribe BORRAR" aria-label="Escribe BORRAR para confirmar">' + er
+      + '<button class="x" data-pl="borrar">Borrar todo</button><button class="l" data-pl="volver">Volver</button>';
+    L.innerHTML = h + '</div>';
+    const i = document.getElementById('plIn'); if (i && !i.disabled) setTimeout(() => { try { i.focus({preventScroll:true}); } catch(e){} }, 30);
+    if (w) setTimeout(() => { if (cerrado) pintaLock(); }, Math.min(w, 60000) + 50);
+  }
+  function bloquear(){
+    if (!activo()) return;
+    cerrado = true; pant = 'pin'; msg = ''; ocupado = false;
+    document.documentElement.classList.add('pin-on'); L.hidden = false; pintaLock();
+  }
+  function soltar(){ cerrado = false; ult = Date.now(); L.hidden = true; L.innerHTML = ''; document.documentElement.classList.remove('pin-on'); }
+  const aMas = () => { if (window.CalcApp && window.CalcApp.ir) window.CalcApp.ir('mas', 'productos'); setTimeout(() => { const x = document.getElementById('pinAjuste'); if (x) x.scrollIntoView({block:'start'}); }, 80); };
+  async function probar(){
+    const i = document.getElementById('plIn'); if (!i || ocupado || espera()) return;
+    const v = i.value.trim();
+    if (pant === 'pin'){
+      if (!/^\d{4,6}$/.test(v)){ msg = 'El PIN es de 4 a 6 números.'; return pintaLock(); }
+      ocupado = true; pintaLock();
+      const bien = (await huella(v, cfg.s)) === cfg.h; ocupado = false;
+      if (bien){ Q(KF); return soltar(); }
+      fallo(); msg = 'PIN incorrecto.'; return pintaLock();
+    }
+    if (pant === 'codigo'){
+      const c = normCod(v); if (c.length !== 12){ msg = 'El código tiene 12 letras y números.'; return pintaLock(); }
+      ocupado = true; pintaLock();
+      const bien = !!cfg.c && (await huella(c, cfg.cs)) === cfg.c; ocupado = false;
+      if (bien){ quitar(); soltar(); aj = {paso:'', err:'', aviso:'Quitaste el PIN con tu código de recuperación. Pon uno nuevo para seguir protegido.'}; return aMas(); }
+      fallo(); msg = 'Ese código no es.'; return pintaLock();
+    }
+  }
+  function borrarTodo(){       // solo lo de esta app: el mismo sitio puede tener otras páginas con sus propios datos
+    const pref = /^(com_|tel_|gestor_|acc_|pin_|uso_|upd_|reg_)/;
+    try { Object.keys(localStorage).filter(k => pref.test(k)).forEach(k => localStorage.removeItem(k)); } catch(e){}
+    try { indexedDB.deleteDatabase('gestor_copia'); } catch(e){}
+    try { sessionStorage.clear(); } catch(e){}
+    cfg = null; setTimeout(() => location.reload(), 150);
+  }
+  ['pointerdown','keydown','scroll','input','touchstart'].forEach(ev => document.addEventListener(ev, () => { if (!cerrado) ult = Date.now(); }, {passive:true, capture:true}));
+  setInterval(() => { if (activo() && !cerrado && Date.now() - ult >= (minutos() || 5) * 60000) bloquear(); }, 10000);
+  document.addEventListener('visibilitychange', () => {
+    if (!activo() || cerrado) return;
+    if (document.hidden){ if (minutos() === 0) bloquear(); }
+    else if (Date.now() - ult >= minutos() * 60000) bloquear();
+  });
+
+  // ---------- Ajustes (Más → Productos y respaldo) ----------
+  let aj = {paso:'', err:'', aviso:''}, borrador = null, caja = null;
+  function pintaAj(){
+    const el = caja; if (!el || !el.isConnected) return;
+    const head = '<div class="sec-head" style="margin-top:28px"><div><h2>Candado con PIN</h2><p>Protege tu cartera si prestas o pierdes el teléfono: la app pide un PIN al abrirla y cuando la dejas sin usar.</p></div></div>';
+    if (!puede){ el.innerHTML = head + '<div class="panel pinbox"><p>Este navegador no permite poner PIN. Abre la app en Chrome o Safari actualizados.</p></div>'; return; }
+    const sel = (id, v) => '<select class="sel" id="' + id + '">' + MINS.map(m => '<option value="' + m + '"' + (m === v ? ' selected' : '') + '>' + (m ? 'Tras ' + m + ' min sin usarla' : 'Cada vez que sales de la app') + '</option>').join('') + '</select>';
+    const er = aj.err ? '<p class="pe" role="alert">' + esc(aj.err) + '</p>' : '', av = aj.aviso ? '<p class="pm" role="status">' + esc(aj.aviso) + '</p>' : '';
+    const pinIn = (id, txt, auto) => '<label class="field"><span>' + txt + '</span><input class="txt" id="' + id + '" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="' + auto + '"></label>';
+    let b;
+    if (aj.paso === 'poner') b = '<p>Elige un PIN de <b>4 a 6 números</b>. Evita tu fecha de nacimiento y números como 1234 o 1111.</p>'
+      + '<div class="row2">' + pinIn('pjA', 'PIN nuevo', 'new-password') + pinIn('pjB', 'Repite el PIN', 'new-password') + '</div>'
+      + '<label class="field" style="max-width:320px"><span>Pedir el PIN</span>' + sel('pjM', borrador ? borrador.min : 5) + '</label>' + er
+      + '<div class="tools"><button class="btn primary" data-pin="sigue">Siguiente</button><button class="btn" data-pin="cancela">Cancelar</button></div>';
+    else if (aj.paso === 'codigo') b = '<p><b>Anota este código de recuperación</b> en papel y guárdalo lejos del teléfono. Si olvidas tu PIN, con él lo quitas sin perder tus datos. No se vuelve a mostrar.</p>'
+      + '<div class="cod">' + esc(borrador.codigo) + '</div>'
+      + '<label class="pc"><input type="checkbox" id="pjOk"> Ya lo anoté</label>' + er
+      + '<div class="tools"><button class="btn primary" data-pin="activa" disabled>Activar PIN</button><button class="btn" data-pin="cancela">Cancelar</button></div>';
+    else if (aj.paso === 'cambiar' || aj.paso === 'quitar') b = '<p>Escribe tu PIN actual para ' + (aj.paso === 'quitar' ? 'quitarlo' : 'cambiarlo') + '.</p>'
+      + '<div style="max-width:220px">' + pinIn('pjA', 'PIN actual', 'current-password') + '</div>' + er
+      + '<div class="tools"><button class="btn ' + (aj.paso === 'quitar' ? 'danger' : 'primary') + '" data-pin="confirma">' + (aj.paso === 'quitar' ? 'Quitar PIN' : 'Siguiente') + '</button><button class="btn" data-pin="cancela">Cancelar</button></div>';
+    else if (activo()) b = av + '<p><span class="pst on">Encendido</span>Pide el PIN al abrir la app y ' + (minutos() ? 'tras ' + minutos() + ' min sin usarla' : 'cada vez que sales de ella') + '.</p>'
+      + '<label class="field" style="max-width:320px"><span>Pedir el PIN</span>' + sel('pjMin', minutos()) + '</label>'
+      + '<div class="tools"><button class="btn primary" data-pin="bloquea">Bloquear ahora</button><button class="btn" data-pin="cambiar">Cambiar PIN</button><button class="btn danger" data-pin="quitar">Quitar PIN</button></div>';
+    else b = av + '<p><span class="pst">Apagado</span>Cualquiera que abra la app en este teléfono puede ver tu cartera.</p><div class="tools"><button class="btn primary" data-pin="poner">Poner PIN</button></div>';
+    el.innerHTML = head + '<div class="panel pinbox" id="pinBox">' + b + '</div>';
+    const f = el.querySelector('#pjA'); if (f && aj.paso) setTimeout(() => { try { f.focus({preventScroll:true}); } catch(e){} }, 30);
+  }
+
+  document.addEventListener('click', async e => {
+    const lb = e.target.closest && e.target.closest('#pinLock [data-pl]');
+    if (lb){
+      const a = lb.dataset.pl;
+      if (a === 'abrir' || a === 'recuperar') return probar();
+      if (a === 'olvide'){ pant = cfg && cfg.c ? 'codigo' : 'borrar'; msg = ''; return pintaLock(); }
+      if (a === 'sincodigo'){ pant = 'borrar'; msg = ''; return pintaLock(); }
+      if (a === 'volver'){ pant = 'pin'; msg = ''; return pintaLock(); }
+      if (a === 'borrar'){ const i = document.getElementById('plIn'); if (!i || i.value.trim().toUpperCase() !== 'BORRAR'){ msg = 'Escribe BORRAR para confirmar.'; return pintaLock(); } return borrarTodo(); }
+      return;
+    }
+    const b = e.target.closest && e.target.closest('[data-pin]'); if (!b || cerrado) return;
+    const a = b.dataset.pin, v = id => { const i = document.getElementById(id); return i ? i.value.trim() : ''; };
+    aj.err = ''; aj.aviso = '';
+    if (a === 'ir'){ aj.paso = 'poner'; return aMas(); }
+    if (a === 'luego'){ P(KA, Date.now()); const x = b.closest('.pinban'); if (x) x.remove(); return; }
+    if (a === 'poner' || a === 'cambiar' || a === 'quitar'){ aj.paso = a; return pintaAj(); }
+    if (a === 'cancela'){ aj.paso = ''; borrador = null; return pintaAj(); }
+    if (a === 'bloquea') return bloquear();
+    if (a === 'sigue'){
+      const x = v('pjA'), y = v('pjB'), m = Number(v('pjM')) || 0;
+      borrador = {pin:'', min:m, codigo:''};
+      if (!/^\d{4,6}$/.test(x)){ aj.err = 'El PIN debe tener de 4 a 6 números.'; return pintaAj(); }
+      if (/^(\d)\1+$/.test(x) || '01234567890'.includes(x) || '9876543210'.includes(x)){ aj.err = 'Ese PIN es muy fácil de adivinar. Elige otro.'; return pintaAj(); }
+      if (x !== y){ aj.err = 'Los dos PIN no son iguales. Escríbelos otra vez.'; return pintaAj(); }
+      borrador = {pin:x, min:m, codigo:nuevoCodigo()}; aj.paso = 'codigo'; return pintaAj();
+    }
+    if (a === 'activa'){
+      if (!borrador || !borrador.pin || !document.getElementById('pjOk') || !document.getElementById('pjOk').checked) return;
+      b.disabled = true; b.textContent = 'Guardando…';
+      const s = azar(16), cs = azar(16);
+      cfg = {h: await huella(borrador.pin, s), s, n: borrador.pin.length, c: await huella(normCod(borrador.codigo), cs), cs, min: borrador.min};
+      P(K, cfg); Q(KF); borrador = null; ult = Date.now();
+      aj = {paso:'', err:'', aviso:'Listo. Desde ahora la app pide tu PIN.'}; return pintaAj();
+    }
+    if (a === 'confirma'){
+      const x = v('pjA'), w = espera();
+      if (w){ aj.err = 'Demasiados intentos. Espera ' + seg(w) + '.'; return pintaAj(); }
+      b.disabled = true;
+      if (!/^\d{4,6}$/.test(x) || (await huella(x, cfg.s)) !== cfg.h){ fallo(); aj.err = 'PIN incorrecto.'; return pintaAj(); }
+      Q(KF);
+      if (aj.paso === 'quitar'){ quitar(); aj = {paso:'', err:'', aviso:'PIN quitado. La app ya no lo pide.'}; return pintaAj(); }
+      borrador = null; aj.paso = 'poner'; return pintaAj();
+    }
+  });
+  document.addEventListener('change', e => {
+    if (e.target.id === 'pjOk'){ const x = document.querySelector('[data-pin="activa"]'); if (x) x.disabled = !e.target.checked; }
+    if (e.target.id === 'pjMin' && activo()){ cfg.min = Number(e.target.value) || 0; P(K, cfg); aj.aviso = 'Guardado.'; pintaAj(); }
+  });
+  document.addEventListener('input', e => { if (e.target.id === 'plIn' && pant === 'pin' && cfg && e.target.value.length === Number(cfg.n)) probar(); });
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return;
+    if (e.target.id === 'plIn'){ e.preventDefault(); if (pant === 'borrar'){ const x = L.querySelector('[data-pl="borrar"]'); if (x) x.click(); } else probar(); }
+    else if (e.target.id === 'pjB' || (e.target.id === 'pjA' && aj.paso !== 'poner')){ e.preventDefault(); const x = document.querySelector('[data-pin="sigue"],[data-pin="confirma"]'); if (x) x.click(); }
+  });
+
+  window.CalcPin = {
+    activo, bloquear,
+    pinta(el){ caja = el; pintaAj(); },
+    aviso(main, vista){            // en la cartera, si tiene clientes y no hay PIN: una sugerencia que se puede posponer 7 días
+      if (vista !== 'cartera' || !puede || activo() || Date.now() - Number(G(KA) || 0) < 7*864e5) return;
+      let n = 0; try { n = ((JSON.parse(localStorage.getItem('gestor_cart')) || {}).p || []).length; } catch(e){}
+      if (!n) return;
+      main.insertAdjacentHTML('afterbegin', '<div class="banner pinban"><span><b>Protege tu cartera.</b> Ponle un PIN a la app por si prestas o pierdes el teléfono.</span><span class="tools"><button class="btn small primary" data-pin="ir">Poner PIN</button><button class="btn small" data-pin="luego">Ahora no</button></span></div>');
+    }
+  };
+  if (activo()) bloquear(); else document.documentElement.classList.remove('pin-on');
 })();
 </script>
 <script>
@@ -2241,7 +2451,7 @@ window.Registro = function(o){   // o: {key, pre, pide, codigo, jefe, activa(r, 
 <script>
 // Buscador de actualizaciones: revisa version.json al abrir, cada 30 min, al volver a la app y al recuperar internet.
 (function(){
-  const N=23, BUILD='2026-12-26-23', EVERY=30*60*1000, MIN_GAP=60*1000;
+  const N=24, BUILD='2026-12-27-24', EVERY=30*60*1000, MIN_GAP=60*1000;
   window.CalcVersion = {n:N, build:BUILD};   // el control de versiones lo envía al administrador
   let last=0, busy=false, pending=null;
   const el=document.getElementById('appVer');
